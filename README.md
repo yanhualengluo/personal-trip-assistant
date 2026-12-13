@@ -1,54 +1,56 @@
 # 个人出行助手
 
-输入地点，按天排出行程。临时改变计划时，可以调整出发时间、停留时长和游览顺序。基础规划在你的设备上完成，**无需注册、密钥或自建服务器**。
+输入地点，按天排出行程，随时调整出发时间、停留时长和游览顺序。**基础规划无需注册或密钥，下载后就能用。**
 
-## 选一个文件就能开始
+## 选择适合你的版本
 
-打开 [最新版本](../../releases/latest)，在 **Assets** 中选择对应文件。普通用户无需下载 Source code。
-
-| 设备 | 文件 | 打开方式 |
+| 设备 | 直接下载 | 打开方式 |
 | --- | --- | --- |
-| Windows 64 位 | `TripAssistant.exe` | 双击，首次解压后选「规划自己的行程」 |
-| Android 8 及以上 | `TripAssistant.apk` | 下载后按系统提示安装。仅从本仓库的正式发布页获取 |
-| 电脑浏览器 | `TripAssistant.html` | 下载后双击，用浏览器本地打开 |
+| 电脑浏览器 | [TripAssistant.html](../../releases/latest/download/TripAssistant.html) | 双击文件即可使用，免安装 |
+| Windows 64 位 | [TripAssistant.exe](../../releases/latest/download/TripAssistant.exe) | 双击后选「规划自己的行程」，也可启用千问和高德 |
+| Android 8 及以上 | [TripAssistant.apk](../../releases/latest/download/TripAssistant.apk) | 下载后按系统提示安装 |
 
-先点「体验两日游」，或输入自己的地点。每天写一行，按游览顺序用逗号分隔。
+三个版本都能离线排程。Windows 程序尚未做商业代码签名，可在[发布页](../../releases/latest)下载校验值。
+
+## 第一次规划
+
+先点「体验两日游」，或输入自己的地点，点「生成行程」。**每天写一行，首站为出发点**，地点之间用逗号分隔。
 
 > 09:00 从车站出发，博物馆，午餐，公园，酒店<br>
 > 10:00 酒店，老街，车站
 
-首站是出发点。调整「转场预留」和每站停留时长，核对时间后点「确认当天」。用「分享当天」发给同行人。转场是预留时间，实际交通请自行核对。点击「高德查地点」才会把该地点交给高德。
+调整每站的停留时长，核对时间后点「确认当天」，再用「分享当天」发给同行人。
 
-本机版只保留当前行程。替换文件、清理浏览器数据或卸载前请先分享留存。Android 使用系统 WebView，建议保持更新。Windows 程序尚未做商业代码签名，发布页附有文件校验值。
+- **交通时间**由你在「转场预留」中设置。基础规划不查询实时路况，点「高德查地点」可在高德查看该地点。
+- **行程保存在本机**，设备间不会自动同步。基础规划只保留当前行程，新建行程、清理浏览器数据或卸载前，请先分享留存。
 
-## 想用千问对话和高德实时查询？
+## 用千问对话规划，自动核验路线
 
-Windows 版可先点「体验完整流程」，打开页面后一键生成示例，体验草稿、逐日确认、天气、清单、行程调整和 Word 导出。示例使用固定数据，停止服务后清空。
+Windows 版可先选「体验完整流程」，用固定示例体验对话调整、天气提醒、随身清单和 Word 导出。示例在停止服务后清空。
 
-使用真实规划时需要两项密钥。应用会代为调用接口，你只需首次填写。
+用自己的行程调用千问和高德时，首次需填写两项密钥。相关服务商会收到必要的行程信息，**可能产生费用**。
 
-1. **千问**。打开[百炼官方申请指南](https://help.aliyun.com/zh/model-studio/get-api-key)，进入华北 2（北京）的 API Key 管理页，在业务空间创建并复制通用 API Key。默认模型为 `qwen-plus`。
-2. **高德**。按[官方图文教程](https://lbs.amap.com/api/webservice/create-project-and-key)注册开发者，进入「应用管理 → 我的应用」，创建应用并添加 Key，服务平台选 **Web 服务**。
-3. 在桌面窗口点「千问与高德 · 真实规划」，粘贴两项密钥，选择「保存并打开」。下次会沿用本机配置，可在首页更换。
-4. 试着发送「周六从杭州东站出发，游览西湖和雷峰塔，下午六点前回车站，请安排行程」。打开草稿后核对安排，确认后保存。途中可说「晚出发半小时，保留返程时间」。
+<details>
+<summary>展开查看密钥申请和配置步骤</summary>
 
-真实请求会向相应服务商发送必要的行程信息，可能产生费用。密钥错误时检查百炼地域和高德服务类型。遇到限流请稍后刷新失败路段。实际预约、支付和车次请在官方渠道确认。
+1. 按[百炼官方指南](https://help.aliyun.com/zh/model-studio/get-api-key)，在华北 2（北京）的业务空间创建并复制通用 API Key。
+2. 按[高德官方教程](https://lbs.amap.com/api/webservice/create-project-and-key)，进入「应用管理 → 我的应用」，创建应用并添加 Key，服务平台选 **Web 服务**。
+3. 在桌面窗口点「千问与高德 · 真实规划」，粘贴两项密钥，点「保存并打开」。下次会自动沿用。
+4. 试着发送「周六从杭州东站出发，游览西湖和雷峰塔，下午六点前回车站，请安排行程」。核对草稿后确认，也可以继续说「晚出发半小时，保留返程时间」。
 
-Windows 完整版的配置、数据库和服务日志位于 `%LOCALAPPDATA%\PersonalTripAssistant\data`。请勿分享该目录。不同设备之间不会自动同步。
+密钥报错时检查百炼地域和高德服务类型。遇到限流请稍后刷新失败路段。实际预约、支付和车次请在官方渠道确认。
 
-## 从源码运行
+Windows 完整版的配置、数据库和日志保存在 `%LOCALAPPDATA%\PersonalTripAssistant\data`，请勿分享该目录。
 
-Windows 双击 `start.cmd`，macOS 或 Linux 在项目目录执行 `sh start.command`。首次需要联网准备 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和项目虚拟环境。回车进入示例，输入 `1` 配置真实服务，已配置时自动使用真实模式。按 `Ctrl+C` 停止。
+</details>
 
-已有 uv 时，可以运行 `uv run --locked --python 3.13 trip-assistant`。加 `--live` 使用真实接口。只想本机排程可直接打开 [local.html](trip_assistant/local.html)。
+<details>
+<summary>从源码运行（Windows、macOS、Linux）</summary>
 
-Streamlit 通过 FastAPI 访问行程服务。LangGraph 编排千问工具调用，Python 排程器核验路线、时间和预约，用户确认后写入 SQLite。可选的清单与导出模块沿用同一行程契约。
+Windows 双击 `start.cmd`，macOS 或 Linux 在项目目录执行 `sh start.command`。首次需联网准备 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和虚拟环境。回车进入示例，输入 `1` 配置真实服务。已配置时自动使用真实模式，按 `Ctrl+C` 停止。
 
-## 版本记录
+已有 uv 时，运行 `uv run --locked --python 3.13 trip-assistant`。加 `--live` 使用真实接口。只需本机排程可直接打开 [local.html](trip_assistant/local.html)。
 
-| 版本 | 主要变化 |
-| --- | --- |
-| 3.1 | Windows、Android 和单文件网页，本机排程与图形化配置 |
-| 3.0 | 按天气、时长和季节检查随身物品 |
-| 2.0 | 当天预约与费用、待办清单、Word 和日历导出 |
-| 1.0 | 对话规划、多日跨城、路线核验、逐日确认和重排 |
+</details>
+
+[查看各版本更新说明](../../releases)
