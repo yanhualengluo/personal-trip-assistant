@@ -2,7 +2,12 @@ name: Publish release
 on:
   push:
     tags: ['v*.*.*']
+    branches: ['notes/v*.*.*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to publish or refresh
+        required: true
 
 permissions:
   contents: write
@@ -19,10 +24,21 @@ jobs:
       - name: Publish tested applications with the annotated tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
+          TAG=${VERSION#notes/}
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # A checkout of the tag can point directly to the commit. Fetch the annotated object.
+          repo="repos/$GITHUB_REPOSITORY"
+          id=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
+          gh api "$repo/git/tags/$id" --jq '.message' > notes.md
+          test -s notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file notes.md
+            exit 0
+          fi
+          [[ "$VERSION" == "$TAG" ]]
           sha=$(git rev-parse "$TAG^{commit}")
           run=$(gh run list -w windows.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           test -n "$run" || { echo "Wait for the Windows build of $sha to pass"; exit 1; }
@@ -31,9 +47,8 @@ jobs:
           git show "refs/remotes/origin/apk-$TAG:TripAssistant.apk" > TripAssistant.apk
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$signer" verify TripAssistant.apk
-          cp trip_assistant/local.html TripAssistant.html
+          git show "$sha:trip_assistant/local.html" > TripAssistant.html
           unzip -p TripAssistant.apk assets/local.html | cmp - TripAssistant.html
           sha256sum TripAssistant.{exe,apk,html} > SHA256SUMS.txt
-          git tag --format='%(contents)' -l "$TAG" > notes.md
           gh release create "$TAG" --verify-tag --notes-file notes.md \
             --title "个人出行助手 $TAG" TripAssistant.{exe,apk,html} SHA256SUMS.txt
