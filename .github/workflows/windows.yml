@@ -35,7 +35,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Desktop import failed" }
           [IO.Compression.ZipFile]::CreateFromDirectory($runtime, "$pwd/runtime.zip")
           $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-          & $csc /nologo /target:winexe /codepage:65001 /out:TripAssistant.exe /resource:runtime.zip,runtime.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll packaging/Windows.cs
+          & $csc /nologo /target:winexe /codepage:65001 /out:TripAssistant.exe /resource:runtime.zip,runtime.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$pwd\packaging\Windows.cs"
           if ($LASTEXITCODE) { throw "Build failed" }
           $test = Start-Process ./TripAssistant.exe -ArgumentList "--check" -PassThru -Wait:$false
           if (!$test.WaitForExit(90000) -or $test.ExitCode -le 1) { throw "Extraction failed" }

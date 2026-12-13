@@ -184,8 +184,8 @@ function render(){
   el('share').onclick=async()=>{
     const text=lines.join('\n')
     try{
-      if(navigator.share)await navigator.share({text})
-      else if(window.TripShare)window.TripShare.send(text)
+      if(window.TripShare)window.TripShare.send(text)
+      else if(navigator.share)await navigator.share({text})
       else{el('copy').hidden=false;el('copy').value=text;el('copy').select();message('复制选中的文字即可分享。')}
     }catch(e){if(e.name!=='AbortError'){el('copy').hidden=false;el('copy').value=text;el('copy').select()}}
   }

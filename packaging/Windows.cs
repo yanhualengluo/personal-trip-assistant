@@ -34,7 +34,7 @@ class TripAssistant
             Directory.CreateDirectory(Path.Combine(data, ".streamlit"));
             File.Copy(Path.Combine(runtime, "config.toml"), Path.Combine(data, ".streamlit", "config.toml"), true);
             var start = new ProcessStartInfo(Path.Combine(runtime, "python.exe"),
-                check ? "-I -m trip_assistant.launcher --no-browser" : "-I -m trip_assistant.desktop");
+                check ? "-I -X utf8 -m trip_assistant.launcher --no-browser" : "-I -X utf8 -m trip_assistant.desktop");
             start.WorkingDirectory = data;
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
