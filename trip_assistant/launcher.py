@@ -24,6 +24,11 @@ HOST = "127.0.0.1"
 QWEN_KEYS = "https://help.aliyun.com/zh/model-studio/get-api-key"
 AMAP_KEYS = "https://lbs.amap.com/api/webservice/create-project-and-key"
 
+KEY_PROMPTS = {
+    "TRIP_QWEN_API_KEY": ("百炼通用 API Key", QWEN_KEYS),
+    "TRIP_AMAP_API_KEY": ("高德 Web 服务 Key", AMAP_KEYS),
+}
+
 
 class LaunchError(Exception):
     pass
@@ -56,9 +61,9 @@ def missing_keys(env_file: Path) -> dict[str, tuple[str, str]]:
     if model_key is None:
         if config.llm_provider != "qwen":
             raise LaunchError("请在 .env 中补齐当前模型的密钥，或切换到千问运行向导。")
-        missing["TRIP_QWEN_API_KEY"] = ("百炼通用 API Key", QWEN_KEYS)
+        missing["TRIP_QWEN_API_KEY"] = KEY_PROMPTS["TRIP_QWEN_API_KEY"]
     if config.amap_api_key is None:
-        missing["TRIP_AMAP_API_KEY"] = ("高德 Web 服务 Key", AMAP_KEYS)
+        missing["TRIP_AMAP_API_KEY"] = KEY_PROMPTS["TRIP_AMAP_API_KEY"]
     return missing
 
 
@@ -87,7 +92,7 @@ def save_keys(env_file: Path, updates: dict[str, str]) -> None:
         if os.name == "posix":
             env_file.chmod(0o600)
         if new_file:
-            updates["TRIP_MAP_PROVIDER"] = "amap"
+            updates = {**updates, "TRIP_MAP_PROVIDER": "amap"}
         for name, value in updates.items():
             set_key(env_file, name, value)
         if os.name == "posix":
@@ -164,7 +169,8 @@ def serve(*, live: bool, open_browser: bool, ready=None, stop=None) -> None:
                 "--log-level",
                 "warning",
             ],
-            env=env, creationflags=flags,
+            env=env,
+            creationflags=flags,
         )
         services.callback(stop_process, api)
         wait_for_service(client, f"{api_url}/health", api, "行程服务")
@@ -186,7 +192,8 @@ def serve(*, live: bool, open_browser: bool, ready=None, stop=None) -> None:
                 "--browser.gatherUsageStats",
                 "false",
             ],
-            env=env, creationflags=flags,
+            env=env,
+            creationflags=flags,
         )
         services.callback(stop_process, ui)
         wait_for_service(client, f"{ui_url}/_stcore/health", ui, "页面")

@@ -1,4 +1,4 @@
-package io.github.yanhualengluo.trip;
+package app.personaltrip.assistant;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;

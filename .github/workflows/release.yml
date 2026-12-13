@@ -6,22 +6,34 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Publish missing releases in version order
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Publish tested applications with the annotated tag
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          repo="repos/$GITHUB_REPOSITORY"
-          gh api "$repo/tags" --jq '.[].name' | sort -V | while read -r tag; do
-            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then continue; fi
-            id=$(gh api "$repo/git/ref/tags/$tag" --jq '.object.sha')
-            gh api "$repo/git/tags/$id" --jq '.message' > "$RUNNER_TEMP/notes.md"
-            gh release create "$tag" -R "$GITHUB_REPOSITORY" --verify-tag \
-              --title "个人出行助手 $tag" --notes-file "$RUNNER_TEMP/notes.md"
-          done
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(git rev-parse "$TAG^{commit}")
+          run=$(gh run list -w windows.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run" || { echo "Wait for the Windows build of $sha to pass"; exit 1; }
+          gh run download "$run" -n windows
+          # The Android signing key stays on the maintainer's machine.
+          git show "refs/remotes/origin/apk-$TAG:TripAssistant.apk" > TripAssistant.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify TripAssistant.apk
+          cp trip_assistant/local.html TripAssistant.html
+          unzip -p TripAssistant.apk assets/local.html | cmp - TripAssistant.html
+          sha256sum TripAssistant.{exe,apk,html} > SHA256SUMS.txt
+          git tag --format='%(contents)' -l "$TAG" > notes.md
+          gh release create "$TAG" --verify-tag --notes-file notes.md \
+            --title "个人出行助手 $TAG" TripAssistant.{exe,apk,html} SHA256SUMS.txt

@@ -12,7 +12,7 @@ cp trip_assistant/local.html "$work/assets/"
 "$tools/aapt2" link -I "$platform" --manifest packaging/AndroidManifest.xml \
     -A "$work/assets" -o "$work/app.apk" "$work/resources.zip"
 javac --release 8 -classpath "$platform" -d "$work/classes" packaging/MainActivity.java
-"$tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes/io/github/yanhualengluo/trip/"*.class
+"$tools/d8" --min-api 26 --lib "$platform" --output "$work/dex" "$work/classes/app/personaltrip/assistant/"*.class
 (cd "$work/dex" && zip -q "$work/app.apk" classes.dex)
 "$tools/zipalign" -f 4 "$work/app.apk" "$work/aligned.apk"
 "$tools/apksigner" sign --ks "$TRIP_KEYSTORE" --ks-pass file:"$TRIP_PASSWORD_FILE" \

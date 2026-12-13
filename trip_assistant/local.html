@@ -97,6 +97,10 @@ function save(){
   try{localStorage.setItem(key,JSON.stringify({days,current}))}
   catch{message('无法保存到本机，请在关闭前分享行程。')}
 }
+function newDay(start='09:00',names=[]){
+  const stops=names.map((name,i)=>({name,stay:i?60:0}))
+  return {start,gap:30,done:false,checks:[],stops}
+}
 function create(text){
   const next=[]
   for(const line of text.trim().split(/\n|[；;]/)){
@@ -105,7 +109,7 @@ function create(text){
     const names=line.replace(/^(第[一二三四五六七八九十\d]+天|day\s*\d+)[:：\s]*/i,'')
       .replace(/\d{1,2}[:：]\d{2}/,'').split(/[,，、。→>\t]|然后|接着|再去|最后/)
       .map(s=>s.trim().replace(/^(?:从|前往|回到|回|去)/,'').replace(/出发$/,'').trim()).filter(Boolean)
-    if(names.length)next.push({start,gap:30,done:false,checks:[],stops:names.map((name,i)=>({name,stay:i?60:0}))})
+    if(names.length)next.push(newDay(start,names))
   }
   if(!next.length)return message('请先输入想去的地点。')
   if(days.length&&!confirm('生成新行程会替换本机保存的行程，继续吗？'))return
@@ -124,41 +128,22 @@ function numberInput(input,value,update){
     message('');update(+input.value);render()
   }
 }
-function render(){
-  const d=days[current]
-  el('create').hidden=!!d;el('itinerary').hidden=!d;el('copy').hidden=true
-  if(!d)return
-  el('days').replaceChildren()
-  days.forEach((day,i)=>{
-    const b=button('第 '+(i+1)+' 天'+(day.done?' ✓':''),()=>{current=i;render()})
-    b.setAttribute('aria-pressed',String(i===current));el('days').append(b)
-  })
-  el('days').children[current].scrollIntoView({block:'nearest',inline:'nearest'})
-  el('title').textContent=d.done?'已确认行程':'行程草稿'
-  el('edit').textContent=d.done?'调整当天':'增加一天'
-  el('edit').onclick=()=>{
-    if(d.done)d.done=false
-    else{days.push({start:'09:00',gap:30,done:false,checks:[],stops:[]});current=days.length-1}
-    render()
-  }
-  el('settings').hidden=el('add').hidden=d.done
-  el('start').value=d.start
-  el('start').onchange=e=>{if(e.target.value)d.start=e.target.value;render()}
-  numberInput(el('gap'),d.gap,v=>d.gap=v)
-  const [h,m]=d.start.split(':').map(Number), begin=h*60+m
+function mapUrl(name){
+  return 'https://uri.amap.com/search?keyword='+encodeURIComponent(name)+'&src=personal-trip-assistant'
+}
+function renderStops(d,begin,times){
   let t=begin
-  const lines=['第 '+(current+1)+' 天 · 每段预留 '+d.gap+' 分钟']
   el('stops').replaceChildren()
   d.stops.forEach((s,i)=>{
     if(i)t+=d.gap
     const row=node('div',null,'stop'),body=node('div'),tools=node('div',null,'row')
     const time=clock(t); t+=s.stay
-    lines.push(time+' '+s.name+' · 停留 '+s.stay+' 分钟')
+    times.push(time)
     row.append(node('strong',time),body)
     if(d.done)body.append(node('b',s.name),node('p',s.stay?'停留 '+s.stay+' 分钟':'出发'))
     else{
       const name=node('input');name.type='text';name.value=s.name;name.setAttribute('aria-label','第'+(i+1)+'站地点')
-      name.onchange=()=>{s.name=name.value.trim()||s.name;name.value=s.name;save()}
+      name.onchange=()=>{s.name=name.value.trim()||s.name;name.value=s.name;link.href=mapUrl(s.name);save()}
       body.append(name)
       const stay=node('input');stay.type='number';stay.min=0;stay.max=1440;stay.setAttribute('aria-label',s.name+'停留分钟')
       numberInput(stay,s.stay,v=>s.stay=v)
@@ -172,23 +157,27 @@ function render(){
       tools.append(button('移除',()=>{d.stops.splice(i,1);render()},'danger'))
     }
     const link=node('a','高德查地点')
-    link.href='https://uri.amap.com/search?keyword='+encodeURIComponent(s.name)+'&src=personal-trip-assistant'
-    link.target='_blank';link.rel='noopener noreferrer';tools.append(link)
+    link.href=mapUrl(s.name)
+    if(!window.TripShare)link.target='_blank'
+    link.rel='noopener noreferrer';tools.append(link)
     body.append(tools);el('stops').append(row)
   })
-  el('summary').textContent=d.stops.length?d.stops.length+' 站 · '+d.start+' 至 '+clock(t)+' · 每段预留 '+d.gap+' 分钟，未查实时路况':'请先添加出发地点。'
-  el('confirm').disabled=el('share').disabled=!d.stops.length
-  el('confirm').textContent=d.done?'已确认当天':'确认当天'
-  el('confirm').disabled=d.done||!d.stops.length
-  el('confirm').onclick=()=>{d.done=true;render()}
-  el('share').onclick=async()=>{
-    const text=lines.join('\n')
-    try{
-      if(window.TripShare)window.TripShare.send(text)
-      else if(navigator.share)await navigator.share({text})
-      else{el('copy').hidden=false;el('copy').value=text;el('copy').select();message('复制选中的文字即可分享。')}
-    }catch(e){if(e.name!=='AbortError'){el('copy').hidden=false;el('copy').value=text;el('copy').select()}}
-  }
+  return t
+}
+async function shareDay(day,times){
+  const title='第 '+(current+1)+' 天 · 每段预留 '+day.gap+' 分钟'
+  const stops=day.stops.map((s,i)=>times[i]+' '+s.name+' · 停留 '+s.stay+' 分钟')
+  const text=[title,...stops].join('\n')
+  try{
+    if(window.TripShare)return window.TripShare.send(text)
+    if(navigator.share)return await navigator.share({text})
+  }catch(e){if(e.name==='AbortError')return}
+  el('copy').hidden=false
+  el('copy').value=text
+  el('copy').select()
+  message('复制选中的文字即可分享。')
+}
+function renderTasks(d,begin,t){
   el('tasks').replaceChildren()
   const tasks=['核对天气和开放时间','检查证件与预约凭证']
   if(t-begin>=480)tasks.push('行程超过 8 小时，带好充电宝')
@@ -199,6 +188,39 @@ function render(){
     c.onchange=()=>{d.checks=d.checks.filter(x=>x!==title);if(c.checked)d.checks.push(title);save()}
     label.append(c,document.createTextNode(title));el('tasks').append(label)
   }
+}
+function render(){
+  const d=days[current]
+  message('')
+  el('create').hidden=!!d;el('itinerary').hidden=!d;el('copy').hidden=true
+  if(!d)return
+  el('days').replaceChildren()
+  days.forEach((day,i)=>{
+    const b=button('第 '+(i+1)+' 天'+(day.done?' ✓':''),()=>{current=i;render()})
+    b.setAttribute('aria-pressed',String(i===current));el('days').append(b)
+  })
+  el('days').children[current].scrollIntoView({block:'nearest',inline:'nearest'})
+  el('title').textContent=d.done?'已确认行程':'行程草稿'
+  el('edit').textContent=d.done?'调整当天':'增加一天'
+  el('edit').onclick=()=>{
+    if(d.done)d.done=false
+    else{days.push(newDay());current=days.length-1}
+    render()
+  }
+  el('settings').hidden=el('add').hidden=d.done
+  el('start').value=d.start
+  el('start').onchange=e=>{if(e.target.value)d.start=e.target.value;render()}
+  numberInput(el('gap'),d.gap,v=>d.gap=v)
+  const [h,m]=d.start.split(':').map(Number), begin=h*60+m
+  const times=[]
+  const t=renderStops(d,begin,times)
+  el('summary').textContent=d.stops.length?d.stops.length+' 站 · '+d.start+' 至 '+clock(t)+' · 每段预留 '+d.gap+' 分钟，未查实时路况':'请先添加出发地点。'
+  el('share').disabled=!d.stops.length
+  el('confirm').textContent=d.done?'已确认当天':'确认当天'
+  el('confirm').disabled=d.done||!d.stops.length
+  el('confirm').onclick=()=>{d.done=true;render()}
+  el('share').onclick=()=>shareDay(d,times)
+  renderTasks(d,begin,t)
   save()
 }
 el('plan').onclick=()=>create(el('places').value)

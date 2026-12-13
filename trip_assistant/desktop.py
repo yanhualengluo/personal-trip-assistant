@@ -4,11 +4,12 @@ import tkinter as tk
 import webbrowser
 from pathlib import Path
 from queue import SimpleQueue
+from shutil import copyfile
 from threading import Event, Thread
 from tkinter import messagebox, ttk
 
 from . import APP_TITLE
-from .launcher import AMAP_KEYS, QWEN_KEYS, LaunchError, missing_keys, save_keys, serve
+from .launcher import KEY_PROMPTS, LaunchError, missing_keys, save_keys, serve
 
 ENV = Path(".env")
 
@@ -31,17 +32,19 @@ class Desktop:
         self.actions = ttk.Frame(box)
         self.actions.pack(fill="x")
         self.button("规划自己的行程 · 无需密钥", self.local)
-        self.button("体验千问示例 · 固定数据", lambda: self.start(False))
+        self.button("体验完整流程 · 固定示例", lambda: self.start(False))
         self.button("千问与高德 · 真实规划", self.live)
-        self.control = ttk.Button(box, command=self.finish)
+        self.button("更换密钥", self.settings)
+        self.control = ttk.Button(box, text="停止服务，返回首页", command=self.finish)
+        self.reopen = ttk.Button(
+            box, text="重新打开页面", command=lambda: webbrowser.open(self.url)
+        )
         root.after(150, self.poll)
 
     def button(self, label, command):
         ttk.Button(self.actions, text=label, command=command, width=42).pack(fill="x", pady=4)
 
     def local(self):
-        from shutil import copyfile
-
         path = Path(".trip-local.html").resolve()
         copyfile(Path(__file__).with_name("local.html"), path)
         webbrowser.open(path.as_uri())
@@ -65,12 +68,10 @@ class Desktop:
         form.pack(fill="both", expand=True)
         ttk.Label(form, text="密钥保存在本机。真实查询会使用服务商额度。").pack(anchor="w")
         entries = {}
-        for name, label, url in (
-            ("TRIP_QWEN_API_KEY", "百炼 · 北京地域通用 API Key", QWEN_KEYS),
-            ("TRIP_AMAP_API_KEY", "高德 · Web 服务 Key", AMAP_KEYS),
-        ):
-            ttk.Button(form, text="查看申请步骤 · " + label,
-                       command=lambda link=url: webbrowser.open(link)).pack(fill="x", pady=(14, 4))
+        for name, (label, url) in KEY_PROMPTS.items():
+            ttk.Button(
+                form, text="查看申请步骤 · " + label, command=lambda link=url: webbrowser.open(link)
+            ).pack(fill="x", pady=(14, 4))
             entry = ttk.Entry(form, show="*", width=46)
             entry.pack(fill="x")
             entries[name] = entry
@@ -119,11 +120,8 @@ class Desktop:
             if result.startswith("http://127.0.0.1:") and not self.stop.is_set():
                 self.url = result
                 self.status.config(text="服务已启动，请保留此窗口。\n" + result)
-                self.control.config(text="停止服务，返回首页")
                 self.control.pack(fill="x", pady=6)
-                self.reopen = ttk.Button(self.root, text="重新打开页面",
-                                         command=lambda: webbrowser.open(self.url))
-                self.reopen.pack(pady=(0, 16))
+                self.reopen.pack(fill="x")
                 webbrowser.open(result)
             elif not self.stop.is_set():
                 messagebox.showerror(APP_TITLE, result)
@@ -133,7 +131,7 @@ class Desktop:
                 return
             if self.worker:
                 if self.url:
-                    self.reopen.destroy()
+                    self.reopen.pack_forget()
                     self.url = None
                 self.control.pack_forget()
                 self.actions.pack(fill="x")
@@ -145,5 +143,4 @@ class Desktop:
 if __name__ == "__main__":
     root = tk.Tk()
     desktop = Desktop(root)
-    desktop.button("更换密钥", desktop.settings)
     root.mainloop()

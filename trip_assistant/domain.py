@@ -222,9 +222,7 @@ class CompletedActivity(Schema):
     estimated_cost_cents: Cents | None = None
 
 
-class TripDay(DayInput):
-    origin: Place
-    activities: list[Activity] = Field(min_length=1, max_length=8)
+class _DayProgress(Schema):
     completed_activities: list[CompletedActivity] = Field(default_factory=list)
     completed_walking_minutes: int = Field(default=0, ge=0)
     from_current_position: bool = False
@@ -235,6 +233,11 @@ class TripDay(DayInput):
         if len(set(identifiers)) != len(identifiers):
             raise ValueError("已完成的活动和剩余活动必须使用不同的 ID")
         return self
+
+
+class TripDay(_DayProgress, DayInput):
+    origin: Place
+    activities: list[Activity] = Field(min_length=1, max_length=8)
 
 
 class TripForm(TripInput):
@@ -267,18 +270,7 @@ class TripForm(TripInput):
         )
 
 
-class Trip(TripForm):
-    completed_activities: list[CompletedActivity] = Field(default_factory=list)
-    completed_walking_minutes: int = Field(default=0, ge=0)
-    from_current_position: bool = False
-
-    @model_validator(mode="after")
-    def check_completed_activities(self):
-        identifiers = [activity.id for activity in [*self.completed_activities, *self.activities]]
-        if len(set(identifiers)) != len(identifiers):
-            raise ValueError("已完成的活动和剩余活动必须使用不同的 ID")
-        return self
-
+class Trip(_DayProgress, TripForm):
     @property
     def day_count(self) -> int:
         return 1 + len(self.additional_days)
