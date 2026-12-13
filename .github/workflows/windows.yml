@@ -30,6 +30,8 @@ jobs:
           uv sync --locked --no-editable --no-dev --python "$runtime/python.exe"
           if ($LASTEXITCODE) { throw "Dependency installation failed" }
           Copy-Item .venv/Lib/site-packages/* "$runtime/Lib/site-packages" -Recurse -Force
+          $page = "$runtime/Lib/site-packages/trip_assistant/local.html"
+          if ((Get-FileHash $page).Hash -ne (Get-FileHash trip_assistant/local.html).Hash) { throw "Planner mismatch" }
           Copy-Item .streamlit/config.toml "$runtime/config.toml"
           & "$runtime/python.exe" -I -c "import tkinter as t,trip_assistant.desktop as d; w=t.Tk(); a=d.Desktop(w); w.update(); w.destroy()"
           if ($LASTEXITCODE) { throw "Desktop import failed" }
