@@ -518,9 +518,11 @@ def _protect_explicit_requests(previous: Snapshot, changes: Changes, text: str) 
     # Respect whole-itinerary retention even if the proposal only mentions departure.
     if not any(
         re.search(
-            r"(?:所有|全部|每一?个)活动(?:都)?(?:必须参加|必须保留|保留|不能删|不能取消)", part
+            r"(?:所有|全部|每一?个)活动(?:都)?(?:必须参加|必须保留|保留|不能删|不能取消|(?:保持)?不变)"
+            r"|保留(?:所有|全部)活动",
+            part,
         )
-        and not re.search(r"不要|不用|不必|如果|假设|[吗?？]", part)
+        and not re.search(r"不要|不用|不必|无需|不需要|不保留|如果|假设|[吗?？]", part)
         for part in re.split(r"[，,。；;\n]", text)
     ):
         return changes
