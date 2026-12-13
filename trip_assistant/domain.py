@@ -850,6 +850,33 @@ class TripWorkspace(Schema):
         return self
 
 
+class PackingRequest(Schema):
+    day: int = Field(ge=1)
+    version: int = Field(ge=0)
+    draft_id: Identifier | None = None
+    weather: Forecast | None = None
+
+
+class PackingItem(Schema):
+    title: str = Field(min_length=1, max_length=24)
+    reason: str = Field(min_length=1, max_length=80)
+
+    def overlaps(self, other: str) -> bool:
+        if self.title in other or other in self.title:
+            return True
+        return any(
+            word in self.title and word in other for word in ("伞", "雨衣", "充电宝", "外套")
+        )
+
+
+class PackingList(Schema):
+    items: list[PackingItem] = Field(max_length=6)
+
+
+class PackingReview(PackingList):
+    source: Literal["agent", "rules", "fallback"]
+
+
 class PreparationSuggestion(Schema):
     id: Identifier
     title: Name

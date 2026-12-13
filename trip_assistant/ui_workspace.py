@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException
 from functools import partial
+from hashlib import sha256
 from uuid import uuid4
 
 import streamlit as st
@@ -14,6 +15,8 @@ from trip_assistant.domain import (
     DOCX_MIME,
     ChecklistItem,
     Expense,
+    PackingRequest,
+    PackingReview,
     Reservation,
     StopReference,
     Trip,
@@ -280,7 +283,7 @@ def toggle_task(view, entry, key):
         st.session_state.pop(key, None)
 
 
-def show_task(view, trip, entry, url):
+def show_task(view, trip, entry, url, *, reason=None):
     done = is_done(entry)
     title = entry.title
     if isinstance(entry, (Reservation, Expense)) and entry.stop:
@@ -300,7 +303,7 @@ def show_task(view, trip, entry, url):
         title = ("已支付" if done else "支付") + f" · {title} · {money_text(entry.amount_cents)}"
     category = record_label(entry)
     color = {"预约": "violet", "携带": "green", "提醒": "blue", "费用": "orange"}[category]
-    label = f":{color}-badge[{category}] " + title
+    label = f":{color}-badge[{category}] " + (f"**{title}** · {reason}" if reason else title)
     key = f"check:{view.trip_id}:{entry.id}:{view.workspace.revision}"
     with st.container(horizontal=True, vertical_alignment="center"):
         st.checkbox(
@@ -379,6 +382,49 @@ def show_record_changes(view, trip, operations):
         select_draft(draft)
 
 
+@st.cache_data(ttl=1800, max_entries=128, show_spinner="正在结合行程和天气检查随身物品…")
+def check_packing(trip_id, payload):
+    result = request(
+        "POST", f"/trips/{trip_id}/workspace/packing", json=payload, contract=PackingReview
+    )
+    return PackingReview.model_validate(result)
+
+
+def packing_tasks(view, trip, weather):
+    payload = PackingRequest(
+        day=view.day, version=view.version, draft_id=view.draft_id, weather=weather
+    ).model_dump(mode="json", exclude={"weather": {"reported_at"}})
+    try:
+        review = check_packing(view.trip_id, payload)
+    except ApiError:
+        st.caption("随身物品暂时无法检查，其他事项仍可使用。")
+        return []
+
+    saved = {
+        entry.id: entry
+        for entry in view.workspace.entries
+        if isinstance(entry, ChecklistItem) and entry.date == trip.date
+    }
+    suggestions = []
+    for item in review.items:
+        if any(
+            item.overlaps(entry.title)
+            for entry in saved.values()
+            if not entry.id.startswith("auto-")
+        ):
+            continue
+        token = sha256(f"{trip.date}:{item.title}".encode()).hexdigest()[:24]
+        key = f"auto-pack-{token}"
+        entry = saved.get(key) or ChecklistItem(id=key, title=item.title, date=trip.date)
+        suggestions.append((entry, item.reason))
+    if not weather:
+        st.caption("当天暂无可用预报，出发前请再核对天气。")
+    if review.source == "fallback":
+        st.caption("助手暂未完成检查，目前只显示能直接判断的物品。")
+        st.button("重新检查随身物品", on_click=check_packing.clear, args=(view.trip_id, payload))
+    return suggestions
+
+
 def show_downloads(trip_id, can_export, has_records):
     if not (can_export or has_records):
         return
@@ -436,9 +482,14 @@ def show_day_records(
     view = WorkspaceDay(trip_id, workspace, Trip.model_validate(plan), day, version, draft_id)
     trip = view.trip
     with st.expander(
-        "当天注意事项", key="day-records", icon=":material/checklist:"
-    ):
+        "当天注意事项", key="day-records", icon=":material/checklist:", on_change="rerun"
+    ) as panel:
         tasks = day_tasks(trip, workspace)
+        reasons = {}
+        if panel.open:
+            for item, reason in packing_tasks(view, trip, weather):
+                tasks.append((item, None))
+                reasons[item.id] = reason
         tasks.sort(key=lambda pair: is_done(pair[0]))
         expenses = [e for e, _ in tasks if isinstance(e, Expense)]
         if tasks:
@@ -457,7 +508,7 @@ def show_day_records(
         if not tasks:
             st.caption("可以添加提醒、预约或费用。")
         for entry, url in tasks:
-            show_task(view, trip, entry, url)
+            show_task(view, trip, entry, url, reason=reasons.get(entry.id))
         add_task(view, trip)
         if operations := record_changes(trip, workspace, expenses):
             show_record_changes(view, trip, operations)
