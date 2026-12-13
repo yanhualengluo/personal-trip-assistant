@@ -1,6 +1,5 @@
 .env
 .env.*
-!.env.example
 .streamlit/secrets.toml
 .venv/
 __pycache__/
@@ -20,3 +19,9 @@ logs/
 *.log
 *.log.*
 /.tools/
+
+.trip-local.html
+*.jks
+*.keystore
+*.p12
+*.apk

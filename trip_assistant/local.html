@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eff4ff">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>个人出行助手</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(130deg,#edf7ff,#f6f4ff 56%,#f2fbf7) fixed;color:#1b2845;font:16px/1.55 system-ui,sans-serif}
+main{width:min(830px,94%);margin:auto;padding:clamp(18px,5vw,52px) 0 48px}
+header,.row,.tools,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:22px}
+h1,h2,p{margin:0}h1{font-size:clamp(1.28rem,4vw,1.85rem);letter-spacing:.03em}
+h2{font-size:1.14rem}p,label,small{font-size:.9rem;color:#52617c}
+header span{color:#086553;background:#d3f5e8;padding:5px 11px;border-radius:30px;font-size:.88rem}
+section,details{background:white;border:1px solid #e2e6f3;box-shadow:0 12px 32px #3941770a;padding:clamp(14px,3vw,26px);border-radius:21px;margin:15px 0}
+.hero{background:linear-gradient(120deg,#343792,#5247c9 58%,#277fa4);color:white;position:relative;overflow:hidden}
+.hero svg{position:absolute;right:0;top:0;width:165px;opacity:.84;pointer-events:none}
+.hero h2{position:relative;max-width:75%;font-size:1.38rem}
+.hero p{color:#f1efff;margin:6px 0}
+.hero button{background:#ffffff25;color:white;border:1px solid #ffffff55}
+.hero .primary{background:white;color:#333398}
+button,input,textarea,a{font:inherit;border-radius:12px;min-width:0;max-width:100%}
+button,a{cursor:pointer;border:0;background:#eef0fc;color:#4141a2;padding:9px 14px;font-weight:600;text-decoration:none;min-height:43px;display:inline-flex;align-items:center;justify-content:center;font-size:.94rem}
+button:hover,a:hover{filter:brightness(.94)}button:disabled{opacity:.42;cursor:default}
+.primary,[aria-pressed=true]{background:#4846c2;color:white}
+textarea,input{background:#fcfcff;border:1px solid #dbe0ec;padding:10px;color:#182746}
+textarea{position:relative;width:100%;margin:14px 0 6px;resize:vertical}
+input[type=number]{width:78px}input[type=checkbox]{width:19px;height:19px;accent-color:#4846c2}
+nav{flex-wrap:nowrap;overflow-x:auto;padding:5px 0}
+nav button{flex:none}
+.tools{justify-content:space-between;margin-top:10px}
+.stop{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:9px;padding:16px 0;border-bottom:1px solid #e7ebf6}
+.stop strong{font-size:1.03rem;letter-spacing:.02em;color:#423da7;font-variant-numeric:tabular-nums}
+.stop b{overflow-wrap:anywhere;font-size:1.1rem}
+.stop input[type=text]{width:100%}
+.stop .row{gap:6px;margin-top:8px}
+.stop button,.stop a{font-size:.9rem;min-height:40px;padding:7px 10px}
+.danger{color:#a93756;background:#fff1f5}
+summary{cursor:pointer;font-weight:600}
+#tasks label{display:flex;align-items:center;gap:6px;min-height:40px}
+#status{color:#993740;background:#fff2f3;border-radius:10px;padding:9px;margin-top:10px}
+#status:empty,[hidden]{display:none!important}
+footer{text-align:center;color:#54627a;font-size:.9rem}
+@media(max-width:520px){.hero svg{width:105px}.hero h2{font-size:1.15rem}.stop{grid-template-columns:3.4em minmax(0,1fr)}.row{gap:6px}button,a{padding:9px 11px}.stop .row{gap:5px}.stop button{padding:7px 9px}}
+</style>
+<main>
+<header><h1>个人出行助手</h1><span>本机规划</span></header>
+<section class="hero" id="create">
+<svg viewBox="0 0 190 110" aria-hidden="true"><path d="M12 10Q130 20 76 49T166 76" stroke="#aaf0ef" stroke-width="2" stroke-dasharray="5 6" fill="none"/><path d="M111 35L174 8 148 65 137 42 158 22 132 38Z" fill="#fff4bc"/></svg>
+<h2>这次想去哪里？</h2>
+<textarea id="places" rows="3" placeholder="从车站出发，去博物馆、公园，最后回酒店。多日行程每天写一行。" aria-label="地点，按天分行"></textarea>
+<div class="tools"><button class="primary" id="plan">生成行程</button><button id="example">体验两日游</button></div>
+<p>按输入顺序排时间，地点用逗号隔开。每天一行。</p>
+</section>
+<p id="status" role="status"></p>
+<div id="itinerary" hidden>
+<nav id="days" aria-label="按天浏览"></nav>
+<section>
+<div class="tools"><h2 id="title"></h2><button id="edit"></button></div>
+<div id="settings" class="row" style="margin:12px 0">
+<label>出发 <input type="time" id="start" required></label>
+<label>转场预留 <input id="gap" type="number" min="0" max="1440" step="5"> 分钟</label>
+</div>
+<p id="summary"></p>
+<div id="stops"></div>
+<div class="tools" id="add"><input id="place" type="text" placeholder="下一个地点" aria-label="添加地点" style="flex:1;width:100px"><button id="append">添加地点</button></div>
+<div class="tools"><button class="primary" id="confirm"></button><button id="share">分享当天</button></div>
+<textarea id="copy" hidden readonly aria-label="长按复制行程"></textarea>
+</section>
+<section><h2>当天注意事项</h2><div id="tasks"></div></section>
+<div class="tools"><button id="new">新建行程</button><button class="danger" id="clear">删除本机行程</button></div>
+</div>
+<details><summary>本机规划能做什么？</summary>
+<p>输入地点列表后，首站按出发点处理，其余地点默认各停留 60 分钟。你可以修改停留、顺序和预留时间。建议按实际路况核对，跨城路段请自行增加预留。</p>
+<p>本机版仅按规则排程，不查询实时天气、票务或路况。点「高德查地点」会把该地点交给高德地图。千问对话、实时路线核验和完整记录可在 Windows 完整版开启。</p>
+<p>只在当前设备保留最近一份行程。清除浏览器数据或卸载应用会丢失记录，请提前分享留存。</p>
+</details>
+<footer>无需注册 · 无需密钥 · 数据保存在当前设备</footer>
+</main>
+<script>
+'use strict'
+const el=id=>document.getElementById(id), key='personal-trip-v1'
+let days=[], current=0
+function node(tag,text,cls){
+  const n=document.createElement(tag)
+  if(text!=null)n.textContent=text
+  if(cls)n.className=cls
+  return n
+}
+function button(name,action,cls){
+  const b=node('button',name,cls); b.onclick=action; return b
+}
+function message(s){el('status').textContent=s}
+function save(){
+  try{localStorage.setItem(key,JSON.stringify({days,current}))}
+  catch{message('无法保存到本机，请在关闭前分享行程。')}
+}
+function create(text){
+  const next=[]
+  for(const line of text.trim().split(/\n|[；;]/)){
+    const when=line.match(/(\d{1,2})[:：](\d{2})/)
+    const start=when && +when[1]<24 && +when[2]<60 ? when[1].padStart(2,'0')+':'+when[2] : '09:00'
+    const names=line.replace(/^(第[一二三四五六七八九十\d]+天|day\s*\d+)[:：\s]*/i,'')
+      .replace(/\d{1,2}[:：]\d{2}/,'').split(/[,，、。→>\t]|然后|接着|再去|最后/)
+      .map(s=>s.trim().replace(/^(?:从|前往|回到|回|去)/,'').replace(/出发$/,'').trim()).filter(Boolean)
+    if(names.length)next.push({start,gap:30,done:false,checks:[],stops:names.map((name,i)=>({name,stay:i?60:0}))})
+  }
+  if(!next.length)return message('请先输入想去的地点。')
+  if(days.length&&!confirm('生成新行程会替换本机保存的行程，继续吗？'))return
+  days=next;current=0;el('places').value='';message('');render()
+}
+function clock(min){
+  const day=Math.floor(min/1440)
+  return (day?'+'+day+'天 ':'')+String(Math.floor(min/60)%24).padStart(2,'0')+':'+String(min%60).padStart(2,'0')
+}
+function numberInput(input,value,update){
+  input.value=value
+  input.onchange=()=>{
+    if(input.value===''||!Number.isInteger(+input.value)||+input.value<0||+input.value>1440){
+      input.value=value;message('请填写 0 到 1440 之间的整数分钟。');return
+    }
+    message('');update(+input.value);render()
+  }
+}
+function render(){
+  const d=days[current]
+  el('create').hidden=!!d;el('itinerary').hidden=!d;el('copy').hidden=true
+  if(!d)return
+  el('days').replaceChildren()
+  days.forEach((day,i)=>{
+    const b=button('第 '+(i+1)+' 天'+(day.done?' ✓':''),()=>{current=i;render()})
+    b.setAttribute('aria-pressed',String(i===current));el('days').append(b)
+  })
+  el('days').children[current].scrollIntoView({block:'nearest',inline:'nearest'})
+  el('title').textContent=d.done?'已确认行程':'行程草稿'
+  el('edit').textContent=d.done?'调整当天':'增加一天'
+  el('edit').onclick=()=>{
+    if(d.done)d.done=false
+    else{days.push({start:'09:00',gap:30,done:false,checks:[],stops:[]});current=days.length-1}
+    render()
+  }
+  el('settings').hidden=el('add').hidden=d.done
+  el('start').value=d.start
+  el('start').onchange=e=>{if(e.target.value)d.start=e.target.value;render()}
+  numberInput(el('gap'),d.gap,v=>d.gap=v)
+  const [h,m]=d.start.split(':').map(Number), begin=h*60+m
+  let t=begin
+  const lines=['第 '+(current+1)+' 天 · 每段预留 '+d.gap+' 分钟']
+  el('stops').replaceChildren()
+  d.stops.forEach((s,i)=>{
+    if(i)t+=d.gap
+    const row=node('div',null,'stop'),body=node('div'),tools=node('div',null,'row')
+    const time=clock(t); t+=s.stay
+    lines.push(time+' '+s.name+' · 停留 '+s.stay+' 分钟')
+    row.append(node('strong',time),body)
+    if(d.done)body.append(node('b',s.name),node('p',s.stay?'停留 '+s.stay+' 分钟':'出发'))
+    else{
+      const name=node('input');name.type='text';name.value=s.name;name.setAttribute('aria-label','第'+(i+1)+'站地点')
+      name.onchange=()=>{s.name=name.value.trim()||s.name;name.value=s.name;save()}
+      body.append(name)
+      const stay=node('input');stay.type='number';stay.min=0;stay.max=1440;stay.setAttribute('aria-label',s.name+'停留分钟')
+      numberInput(stay,s.stay,v=>s.stay=v)
+      tools.append(node('small','停留'),stay,node('small','分钟'))
+      for(const step of [-1,1]){
+        const b=button(step<0?'上移':'下移',()=>{
+          const j=i+step;[d.stops[i],d.stops[j]]=[d.stops[j],s];render()
+        })
+        b.disabled=!d.stops[i+step];tools.append(b)
+      }
+      tools.append(button('移除',()=>{d.stops.splice(i,1);render()},'danger'))
+    }
+    const link=node('a','高德查地点')
+    link.href='https://uri.amap.com/search?keyword='+encodeURIComponent(s.name)+'&src=personal-trip-assistant'
+    link.target='_blank';link.rel='noopener noreferrer';tools.append(link)
+    body.append(tools);el('stops').append(row)
+  })
+  el('summary').textContent=d.stops.length?d.stops.length+' 站 · '+d.start+' 至 '+clock(t)+' · 每段预留 '+d.gap+' 分钟，未查实时路况':'请先添加出发地点。'
+  el('confirm').disabled=el('share').disabled=!d.stops.length
+  el('confirm').textContent=d.done?'已确认当天':'确认当天'
+  el('confirm').disabled=d.done||!d.stops.length
+  el('confirm').onclick=()=>{d.done=true;render()}
+  el('share').onclick=async()=>{
+    const text=lines.join('\n')
+    try{
+      if(navigator.share)await navigator.share({text})
+      else if(window.TripShare)window.TripShare.send(text)
+      else{el('copy').hidden=false;el('copy').value=text;el('copy').select();message('复制选中的文字即可分享。')}
+    }catch(e){if(e.name!=='AbortError'){el('copy').hidden=false;el('copy').value=text;el('copy').select()}}
+  }
+  el('tasks').replaceChildren()
+  const tasks=['核对天气和开放时间','检查证件与预约凭证']
+  if(t-begin>=480)tasks.push('行程超过 8 小时，带好充电宝')
+  if(t>=720&&begin<720)tasks.push('安排午餐与休息时间')
+  if(t>=1440)tasks.push('行程跨过午夜，核对住宿和次日出发时间')
+  for(const title of tasks){
+    const label=node('label'),c=node('input');c.type='checkbox';c.checked=d.checks.includes(title)
+    c.onchange=()=>{d.checks=d.checks.filter(x=>x!==title);if(c.checked)d.checks.push(title);save()}
+    label.append(c,document.createTextNode(title));el('tasks').append(label)
+  }
+  save()
+}
+el('plan').onclick=()=>create(el('places').value)
+el('example').onclick=()=>create('09:00 从车站出发，去博物馆、公园，最后回酒店\n10:00 酒店，古城，艺术馆，车站')
+el('append').onclick=()=>{
+  const name=el('place').value.trim();if(!name)return message('请输入地点名称。')
+  const stops=days[current].stops;stops.push({name,stay:stops.length?60:0});el('place').value='';message('');render()
+}
+el('new').onclick=()=>{
+  el('create').hidden=false
+  el('places').focus()
+  el('create').scrollIntoView()
+}
+el('clear').onclick=()=>{
+  if(!confirm('确定删除本机保存的行程和清单吗？'))return
+  days=[];current=0;el('places').value=el('place').value=el('copy').value=''
+  try{localStorage.removeItem(key)}catch{}
+  for(const id of ['days','stops','tasks'])el(id).replaceChildren()
+  message('');render()
+}
+try{
+  const old=JSON.parse(localStorage.getItem(key))
+  if(old&&Array.isArray(old.days)&&old.days[old.current]){days=old.days;current=old.current;render()}
+}catch{message('本机存储暂不可用，分享行程后再关闭。')}
+</script>
+</html>

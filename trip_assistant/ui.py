@@ -471,7 +471,7 @@ def main():
     health = request("GET", "/health", contract=HealthStatus)
     if health["demo"] and health["agent_mode"] == "demo":
         st.info(
-            "当前是离线演示，使用固定样例。规划真实行程可在项目目录运行 `uv run --locked trip-assistant --live`。"
+            "当前是离线演示，使用固定样例。关闭服务后示例行程会清空。"
         )
     trips = {trip["id"]: trip for trip in request("GET", "/trips", contract=list[TripSummary])}
     active = requested if requested in trips else ""

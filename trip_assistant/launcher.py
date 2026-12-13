@@ -22,7 +22,7 @@ from .demo import CREATE_EXAMPLE
 
 HOST = "127.0.0.1"
 QWEN_KEYS = "https://help.aliyun.com/zh/model-studio/get-api-key"
-AMAP_KEYS = "https://lbs.amap.com/api/webservice/guide/create-project/get-key"
+AMAP_KEYS = "https://lbs.amap.com/api/webservice/create-project-and-key"
 
 
 class LaunchError(Exception):
@@ -74,6 +74,10 @@ def choose_live(env_file: Path) -> bool:
 
 def configure_live(env_file: Path) -> None:
     updates = {name: read_key(*prompt) for name, prompt in missing_keys(env_file).items()}
+    save_keys(env_file, updates)
+
+
+def save_keys(env_file: Path, updates: dict[str, str]) -> None:
     if not updates:
         return
 
@@ -124,7 +128,7 @@ def wait_for_service(client: httpx.Client, url: str, process: subprocess.Popen, 
     raise LaunchError(f"{name}未能启动，请查看终端中的启动信息。")
 
 
-def serve(*, live: bool, open_browser: bool) -> None:
+def serve(*, live: bool, open_browser: bool, ready=None, stop=None) -> None:
     if live:
         configure_live(Path(".env"))
         env = os.environ.copy()
@@ -138,6 +142,7 @@ def serve(*, live: bool, open_browser: bool) -> None:
         }
         env["TRIP_LAUNCH_DEMO"] = "1"
 
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" and ready else 0
     api_port = available_port(8000 if live else 8001)
     api_url = f"http://{HOST}:{api_port}"
     env["TRIP_API_URL"] = api_url
@@ -159,7 +164,7 @@ def serve(*, live: bool, open_browser: bool) -> None:
                 "--log-level",
                 "warning",
             ],
-            env=env,
+            env=env, creationflags=flags,
         )
         services.callback(stop_process, api)
         wait_for_service(client, f"{api_url}/health", api, "行程服务")
@@ -181,7 +186,7 @@ def serve(*, live: bool, open_browser: bool) -> None:
                 "--browser.gatherUsageStats",
                 "false",
             ],
-            env=env,
+            env=env, creationflags=flags,
         )
         services.callback(stop_process, ui)
         wait_for_service(client, f"{ui_url}/_stcore/health", ui, "页面")
@@ -189,10 +194,15 @@ def serve(*, live: bool, open_browser: bool) -> None:
         print(f"API 文档 · {api_url}/docs", flush=True)
         if not live:
             print(f"首次体验可在页面发送：{CREATE_EXAMPLE}", flush=True)
+        if ready:
+            ready(ui_url)
         if open_browser:
             webbrowser.open_new_tab(ui_url)
         while api.poll() is None and ui.poll() is None:
-            sleep(0.25)
+            if stop is None:
+                sleep(0.25)
+            elif stop.wait(0.25):
+                return
         raise LaunchError("行程服务或页面已经退出，请查看终端中的信息。")
 
 

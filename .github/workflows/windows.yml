@@ -1,0 +1,59 @@
+name: Windows application
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.23"
+          enable-cache: false
+      - name: Build portable runtime and check desktop startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:UV_PYTHON_INSTALL_DIR = "$env:RUNNER_TEMP/py"
+          uv python install --no-bin --no-registry 3.13
+          if ($LASTEXITCODE) { throw "Python install failed" }
+          $runtime = Split-Path (uv python find --managed-python 3.13)
+          uv sync --locked --no-editable --no-dev --python "$runtime/python.exe"
+          if ($LASTEXITCODE) { throw "Dependency installation failed" }
+          Copy-Item .venv/Lib/site-packages/* "$runtime/Lib/site-packages" -Recurse -Force
+          Copy-Item .streamlit/config.toml "$runtime/config.toml"
+          & "$runtime/python.exe" -I -c "import tkinter as t,trip_assistant.desktop as d; w=t.Tk(); a=d.Desktop(w); w.update(); w.destroy()"
+          if ($LASTEXITCODE) { throw "Desktop import failed" }
+          [IO.Compression.ZipFile]::CreateFromDirectory($runtime, "$pwd/runtime.zip")
+          $csc = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+          & $csc /nologo /target:winexe /codepage:65001 /out:TripAssistant.exe /resource:runtime.zip,runtime.zip /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll packaging/Windows.cs
+          if ($LASTEXITCODE) { throw "Build failed" }
+          $test = Start-Process ./TripAssistant.exe -ArgumentList "--check" -PassThru -Wait:$false
+          if (!$test.WaitForExit(90000) -or $test.ExitCode -le 1) { throw "Extraction failed" }
+          $child = Get-Process -Id $test.ExitCode
+          try {
+            for ($n=0; $n -lt 60; $n++) {
+              if ($child.HasExited) { throw "App stopped" }
+              try {
+                $health = Invoke-RestMethod http://127.0.0.1:8001/health
+                $ui = Invoke-RestMethod http://127.0.0.1:8502/_stcore/health
+                if ($health.demo -and $ui -eq "ok") { break }
+              } catch {}
+              Start-Sleep 1
+            }
+            if ($n -ge 60) { throw "Health check failed" }
+          } finally { taskkill.exe /PID $child.Id /T /F }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: TripAssistant.exe
+          retention-days: 7

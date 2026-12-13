@@ -778,7 +778,7 @@ def run_chat_request(path, payload):
     return result, None
 
 
-def submit_chat(key, input_key, path, payload, *, mode_key=None):
+def submit_chat(key, input_key, path, payload, *, mode_key=None, example=None):
     job_key = f"chat-job:{key}"
     if job_key in st.session_state:
         return
@@ -791,7 +791,7 @@ def submit_chat(key, input_key, path, payload, *, mode_key=None):
                 if (place := st.session_state.get(f"endpoint:{kind}"))
             },
         }
-    user_text = st.session_state[input_key].strip()
+    user_text = example or st.session_state[input_key].strip()
     if not user_text:
         if not payload.get("origin") or not payload.get("destination"):
             st.session_state[f"chat-empty:{key}"] = True
@@ -935,9 +935,8 @@ def chat_form(health, trip_id=None, *, draft=None, day=1):
             )
         if restore_error:
             return
-    elif demo and not history and not draft:
-        alternative = SECOND_EXAMPLE if trip_id else CREATE_EXAMPLE
-        st.caption(f"也可以输入「{alternative}」")
+    elif demo and not history and not draft and trip_id:
+        st.caption(f"也可以输入「{SECOND_EXAMPLE}」")
     revision_key = f"chat-input-version:{key}"
     revision = st.session_state.get(revision_key, 0)
     prompt_key = pending["clarification_id"] if pending else str(revision)
@@ -960,6 +959,12 @@ def chat_form(health, trip_id=None, *, draft=None, day=1):
         path,
         {**payload, "clarification_id": pending["clarification_id"] if pending else None},
     )
+    if demo and conversation_first and not pending and not history:
+        st.button(
+            "一键体验 · 博物馆与剧场一日游", icon=":material/explore:",
+            on_click=submit_chat, args=submit_args, kwargs={"example": CREATE_EXAMPLE},
+            disabled=job is not None,
+        )
     with st.form(f"form:{key}", border=False):
         st.text_area(
             "回复助手" if pending else label,
