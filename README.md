@@ -4,7 +4,7 @@
 
 ## 快速开始
 
-1. [下载当前版本 ZIP](https://github.com/yanhualengluo/personal-trip-assistant/archive/refs/tags/v1.0.0.zip)，解压到可写目录。
+1. [下载当前版本 ZIP](https://github.com/yanhualengluo/personal-trip-assistant/archive/refs/tags/v2.0.0.zip)，解压到可写目录。
 2. Windows 双击 `start.cmd`。macOS 或 Linux 在解压目录打开终端，运行 `sh start.command`。
 3. 首次运行需要联网下载工具和依赖。直接回车可以体验示例，输入 `1` 则按提示配置千问和高德。配置完成后再次打开会直接进入正式模式。
 
@@ -35,6 +35,7 @@ uv run --locked --python 3.13 trip-assistant --live
 | 下载 | 主要功能 |
 | --- | --- |
 | [v1.0.0](https://github.com/yanhualengluo/personal-trip-assistant/releases/tag/v1.0.0) | 对话规划、路线与时间校验、天气与景点推荐、逐日确认和动态重排 |
+| [v2.0.0](https://github.com/yanhualengluo/personal-trip-assistant/releases/tag/v2.0.0) | 增加预约、费用、待办、Word 行程单和日历导出 |
 
 ## 使用与数据
 

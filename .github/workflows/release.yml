@@ -2,6 +2,7 @@ name: Publish release
 on:
   push:
     tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -10,15 +11,17 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Publish the annotated version tag
+      - name: Publish missing releases in version order
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
-          set -eu
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
-          id=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
-          gh api "$repo/git/tags/$id" --jq '.message' > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "个人出行助手 $TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          gh api "$repo/tags" --jq '.[].name' | sort -V | while read -r tag; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then continue; fi
+            id=$(gh api "$repo/git/ref/tags/$tag" --jq '.object.sha')
+            gh api "$repo/git/tags/$id" --jq '.message' > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --verify-tag \
+              --title "个人出行助手 $tag" --notes-file "$RUNNER_TEMP/notes.md"
+          done

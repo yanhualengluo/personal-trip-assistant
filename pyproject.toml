@@ -1,6 +1,6 @@
 [project]
 name = "personal-trip-assistant"
-version = "1.0.0"
+version = "2.0.0"
 description = "同城及跨城行程的创建与动态重排"
 requires-python = ">=3.11,<3.15"
 dependencies = [
@@ -9,6 +9,7 @@ dependencies = [
     "langgraph>=1,<2",
     "pydantic>=2.11,<3",
     "pydantic-settings>=2.8,<3",
+    "python-docx>=1.1,<2",
     "python-dotenv>=1,<2",
     "sqlalchemy>=2.0,<3",
     "streamlit>=1.47,<2",
