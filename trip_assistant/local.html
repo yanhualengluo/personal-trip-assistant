@@ -143,11 +143,14 @@ function timeHint(text){
   return {raw:match[0],value:hour*60+minute}
 }
 function readDay(line){
-  let start,deadline,end,city='',origin=false
+  let start,deadline,end,city='',origin=false,back=false
   const places=[],notes=[]
-  const parts=line.replace(/出发(?=去|前往|到)/g,'出发，').replace(/再回/g,'，回')
-    .replace(/从([^，,。去]{1,32})去/g,'从$1，去')
+  const parts=line.replace(/酒店(?=[\u4e00-\u9fff]{2,}回)/g,'酒店，')
+    .replace(/([湖寺馆山塔园店站街城])回(?=车站|酒店|家|机场)/g,'$1，回').replace(/出发(?=去|前往|到)/g,'出发，').replace(/再回/g,'，回')
+    .replace(/从([^，,。去到]{1,32})(?:到达|去|到)/g,'从$1，去')
     .split(/[,，、。！!？?→>\t]|然后|接着|再去|最后|再到/).filter(Boolean)
+  const leavingCity=parts.some(p=>/^(?:想|要)?(?:去|前往|到)/.test(p.trim())&&
+    (Object.keys(outings).some(c=>p.includes(c))||/市/.test(p)))
   for(let part of parts){
     const raw=part.trim()
     const time=timeHint(raw)
@@ -159,13 +162,17 @@ function readDay(line){
       else notes.push(raw)
       part=part.replace(time.raw,'')
     }
-    if(returning&&!time&&/晚上|傍晚/.test(raw))end=18*60
+    if(returning&&!time){
+      if(/晚上|傍晚/.test(raw))end=18*60
+      else if(/下午/.test(raw))end=14*60
+      else if(/中午/.test(raw))end=12*60
+    }
     const name=part.trim()
       .replace(/^(?:请|帮我|给我|我们|我|打算|准备|计划|规划|安排|一下|一个|想要|想|[这下本]周[一二三四五六日天末]?|周末|星期[一二三四五六日天]|周[一二三四五六日天]|今天|明天|后天|早上|上午|下午|中午|晚上|傍晚|先|再|最晚|之前|前(?=回|返回)|\s)+/g,'')
       .replace(/^(?:从|出发去|去|前往|到|游览|游玩|看看|参观|逛逛|逛|回到|返回|回|玩|在|\s)+/,'')
       .replace(/(?:出发|开始|旅[游行]|走走|玩|游|吧|一趟|一圈|\s)+$/,'')
     if(returning&&(!name||name==='返程')){
-      places.push('返程');continue
+      places.push('返程');back=true;continue
     }
     if(!name||/^(?:的?行程|的?路线|出发|出去|自由行|一下|怎么)$/.test(name))continue
     if(/^(?:不要|别|不想|不去|尽量|希望|带|预算|喜欢|吃|美食|轻松|休闲|慢慢|推荐|安排|规划|请|需要|住在|入住|看江景|看日落)|太赶|为主|怎么样|有什么|怎么玩/.test(name)){
@@ -173,17 +180,19 @@ function readDay(line){
     }
     const dest=name.replace(/市$/,'')
     const tripName=/(?:玩|游|旅行)$/.test(part)&&!/(站|馆|公园|湖|寺|塔|酒店)$/.test(name)
-    if(!city&&(Object.prototype.hasOwnProperty.call(outings,dest)||/市$/.test(name)||tripName)){
+    const leaving=!places.length&&!returning&&(/从|出发/.test(raw)||(leavingCity&&/我在/.test(raw)))
+    if(!city&&!leaving&&!returning&&(Object.prototype.hasOwnProperty.call(outings,dest)||/市$/.test(name)||tripName)){
       city=dest;continue
     }
-    if(!places.length&&/从|出发|我在/.test(raw))origin=true
+    if(leaving)origin=true
+    back=returning
     const list=name.replace(/([^，、\s]{2,}?)和(?!园|宫|谐)(?=..)/g,'$1，')
     for(const stop of list.split(/\s+|以及|还有|接下来|接着|到达|到|再逛|，/)){
       const label=stop.replace(/^(?:去|逛|参观|游览|想去|回)/,'').trim()
       if(label)places.push(label)
     }
   }
-  return {places,start,deadline,end,origin,city,notes}
+  return {places,start,deadline,end,origin,back,city,notes}
 }
 function suggest(day,index,slow,skip){
   const pair=Object.prototype.hasOwnProperty.call(outings,day.city)&&outings[day.city][index]?.split(' ')
@@ -196,60 +205,81 @@ function suggest(day,index,slow,skip){
   if(names[1])day.stops.push({name:names[1],stay:slow?150:120})
 }
 function parseTrip(text){
-  const normalized=text.normalize('NFKC').trim()
-  const marker=/(?:第[\d一二两三四五六七八九十]+天|day\s*\d+)\s*:?/gi
-  const firstMarker=normalized.match(marker)?.[0]
-  const parts=normalized.split(marker)
+  let firstDate,year=new Date().getFullYear(),invalidDate=false
+  const normalized=text.normalize('NFKC').trim().replace(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/g,
+    (_,given,month,day)=>{
+      if(given)year=Number(given)
+      else if(firstDate!=null&&new Date(firstDate).getUTCMonth()===11&&Number(month)===1)year=new Date(firstDate).getUTCFullYear()+1
+      const date=Date.UTC(year,month-1,day)
+      if(new Date(date).getUTCMonth()!==month-1||day<1||date<firstDate)invalidDate=true
+      if(firstDate==null){firstDate=date;return ''}
+      return '第'+((date-firstDate)/86400000+1)+'天'
+    })
+  if(invalidDate){message('请核对出行日期和先后顺序。');return null}
+  const parts=normalized.split(/(第[\d一二两三四五六七八九十]+天|\bday\s*\d+)[ \t]*:?/i)
   const duration=parts[0].match(/(?:玩|游玩|待|住|安排|计划|共)?([\d零一二两三四五六七八九十]+)(?:天(?:[\d一二两三四五六七八九十]+[晚夜])?|日游)/)
-  const count=duration?number(duration[1]):/周末/.test(text)?2:1
-  if(!Number.isSafeInteger(count)||count<1)return []
-  if(count>365&&!confirm('将生成 '+count+' 天的行程，继续吗？'))return null
+  let size=duration?number(duration[1]):/周末/.test(text)?2:1
+  if(!Number.isSafeInteger(size)||size<1)return []
   if(duration)parts[0]=parts[0].replace(duration[0],'游玩，')
-  if(firstMarker&&/^(?:第[一1]天|day\s*1\b)/i.test(firstMarker)){
-    const intro=parts.shift().trim()
-    parts[0]=intro+'，'+parts[0]
+  // 显式日序定位到指定日期，未编号的下一行仍按下一天处理。
+  const slots=new Map()
+  for(let i=0;i<parts.length;i+=2){
+    let n=i?number(parts[i-1].replace(/day|第|天|\s/gi,'')):1
+    if(!Number.isSafeInteger(n)||n<1)return []
+    size=Math.max(size,n)
+    const section=i&&/^\s*\n/.test(parts[i])?parts[i].replace(/\n(?!\s*\d{1,2}[:点])/g,'，'):parts[i]
+    for(const line of section.split(/[;\n]+/)){
+      if(!line.trim())continue
+      const parsed=readDay(line)
+      const standalone=parsed.places.length||parsed.city||parsed.start!=null
+      const day=standalone?n++:Math.max(1,n-1)
+      slots.set(day,(slots.get(day)||'')+'，'+line)
+      size=Math.max(size,day)
+    }
   }
-  const lines=parts.join('\n').split(/[;\n]+/).map(readDay)
-    .filter(l=>l.places.length||l.city||l.start!=null)
+  if(size>0xffffffff)return []
+  if(size>365&&!confirm('将生成 '+size+' 天的行程，继续吗？'))return null
+  const lines=Array.from({length:size},(_,i)=>readDay(slots.get(i+1)||''))
   if(!lines.some(l=>l.city||l.places.length>Number(l.origin)))return []
   const first=lines[0]
-  const size=Math.max(lines.length,count)
   const slow=/轻松|休闲|不要太赶|慢慢/.test(text)
   const skip=lines.flatMap(l=>l.notes).map(t=>t.match(/(?:不想去|不去|不要去|别去)(.+)/)?.[1]).filter(Boolean)
   const result=[]
   const requested=lines.flatMap(l=>l.places)
   const excluded=skip.concat(requested.filter(p=>p.length>=2))
   // 没有指定每天的安排时，把想去的地点按原顺序分到各天。
-  if(size>1&&lines.length===1&&first.places.length){
+  const automatic=parts.length===1&&slots.size===1
+  if(automatic&&size>1&&first.places.length){
     const visits=first.places.slice()
     const origin=first.origin?visits.shift():null
-    const back=/回|返程/.test(text)?visits.pop():null
+    const back=first.back?visits.pop():null
     for(let i=0;i<size;i++){
       const places=visits.splice(0,Math.ceil(visits.length/(size-i)))
       if(!i&&origin)places.unshift(origin)
       if(i===size-1&&back)places.push(back)
       lines[i]={places,city:first.city,notes:first.notes,origin:!i&&first.origin,
-        start:i?undefined:first.start,end:i===size-1?first.end:null,
+        back:!!back&&i===size-1,start:i?undefined:first.start,end:i===size-1?first.end:null,
         deadline:i===size-1?first.deadline:null}
     }
   }
   for(let i=0;i<size;i++){
-    const info=lines[i]||{places:[],notes:[]}
+    const info=lines[i]
     const names=info.places.filter(p=>!skip.some(x=>p.includes(x)))
+    const target=info.back?names.pop():null
     const d=newDay(clock(info.start??540),names)
     d.city=info.city||first.city
+    if(firstDate!=null)d.date=new Date(firstDate+i*86400000).toISOString().slice(0,10)
     const notes=info.notes.filter(t=>!/(轻松|休闲|不要太赶|慢慢|不想去|不要去|别去)/.test(t))
     if(notes.length)d.notes=notes
     if(info.deadline!=null)d.deadline=info.deadline
-    if(info.end!=null&&d.stops.length){
-      if(names.length===1)d.start=clock(info.end)
-      else d.stops[d.stops.length-1].after=info.end
-    }
     const from=info.origin||/(站|酒店|机场|码头|家|宾馆)$/.test(names[0])
     if(names.length&&!from&&(names.length===1||/想去|参观|游览|逛|去|和/.test(text)))d.stops[0].stay=90
-    if(!names.length||(d.city&&info.origin&&names.length===1))suggest(d,i,slow,excluded)
-    const last=d.stops[d.stops.length-1]
-    if(last.name==='返程'||info.end!=null||info.deadline!=null)last.stay=0
+    const needsVisits=!names.length||(d.city&&info.origin&&names.length===1)
+    if(needsVisits&&(!target||(automatic&&d.city&&info.end==null&&info.deadline==null)))suggest(d,i,slow,excluded)
+    if(target){
+      if(!d.stops.length&&info.end!=null)d.start=clock(info.end)
+      d.stops.push({name:target,stay:0,after:info.end,returning:true})
+    }
     result.push(d)
   }
   return result
@@ -294,11 +324,12 @@ function renderStops(d,begin,times){
     row.append(node('strong',time),body)
     const heading=node('div',null,'actions'),label=node('b',s.name)
     heading.append(label)
-    const duration=node('small',s.stay?'停留 '+s.stay+' 分钟':i?'到达':'出发')
+    const duration=node('small',s.stay?'停留 '+s.stay+' 分钟':(i||s.returning)?'到达':'出发')
     const link=node('a','高德查地点')
     const destination=()=>{
       const term=s.name==='当地午餐'?'餐厅':s.name
-      return mapUrl(d.city&&!term.includes(d.city)?d.city+' '+term:term)
+      const cityName=/市$/.test(term)||Object.prototype.hasOwnProperty.call(outings,term.replace(/(?:东|南|西|北)?站$/,''))
+      return mapUrl(d.city&&!cityName&&!term.includes(d.city)?d.city+' '+term:term)
     }
     function updateLink(){
       link.hidden=s.name==='返程'
@@ -333,10 +364,10 @@ function renderStops(d,begin,times){
   })
   return t
 }
-async function shareDay(day,times){
-  const title=(day.city?day.city+' · ':'')+'第 '+(current+1)+' 天 · 每段预留 '+day.gap+' 分钟'
+async function shareDay(day,times,deadline){
+  const title=(day.date?day.date+' · ':'')+(day.city?day.city+' · ':'')+'第 '+(current+1)+' 天 · 每段预留 '+day.gap+' 分钟'
   const stops=day.stops.map((s,i)=>times[i]+' '+s.name+' · 停留 '+s.stay+' 分钟')
-  const text=[title,...stops].join('\n')
+  const text=[title,deadline,...stops].filter(Boolean).join('\n')
   try{
     if(window.TripShare)return window.TripShare.send(text)
     if(navigator.share)return await navigator.share({text})
@@ -386,15 +417,18 @@ function render(){
   const [h,m]=d.start.split(':').map(Number), begin=h*60+m
   const times=[]
   const t=renderStops(d,begin,times)
-  el('summary').textContent=d.stops.length?d.stops.length+' 站 · '+d.start+' 至 '+clock(t)+' · 每段预留 '+d.gap+' 分钟，未查实时路况':'请先添加出发地点。'
+  el('summary').textContent=d.stops.length?(d.date?d.date+' · ':'')+d.stops.length+' 站 · '+d.start+' 至 '+clock(t)+' · 每段预留 '+d.gap+' 分钟，未查实时路况':'请先添加出发地点。'
   const deadline=d.deadline==null?'':clock(d.deadline)+' 前返回'+(t>d.deadline?'，当前安排超时':'')
   const note=d.notes?.length?'请核对原话中的要求：'+d.notes.join('、'):''
   el('hint').textContent=[d.suggestion,deadline,note].filter(Boolean).join(' · ')
   el('share').disabled=!d.stops.length
   el('confirm').textContent=d.done?'已确认当天':'确认当天'
   el('confirm').disabled=d.done||!d.stops.length
-  el('confirm').onclick=()=>{d.done=true;render()}
-  el('share').onclick=()=>shareDay(d,times)
+  el('confirm').onclick=()=>{
+    if(d.deadline!=null&&t>d.deadline&&!confirm('预计 '+clock(t)+' 结束，超过 '+clock(d.deadline)+' 的返程截止时间。仍要确认当天吗？'))return
+    d.done=true;render()
+  }
+  el('share').onclick=()=>shareDay(d,times,deadline)
   renderTasks(d,begin,t)
   save()
 }

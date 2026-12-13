@@ -333,18 +333,24 @@ class TripService:
         result: PlanningResult,
         day: int,
         maps: MapSession,
+        *,
+        allow_optional_skips: bool = True,
     ) -> PlanningResult:
         if full_trip.day_count == 1:
             return result
         if result.trip.date != full_trip.for_day(day).date:
             raise TripError("itinerary_day_date", "本次调整须保留该天的日期。")
+        if result.budget_request:
+            trip = full_trip.with_day(day, result.budget_request)
+            previous = Snapshot(trip=full_trip, schedule=schedule) if schedule else None
+            return self.scheduler(trip, maps, previous, allow_optional_skips=allow_optional_skips)
         trip = full_trip.with_day(day, result.trip)
         resulting_schedule = None
         conflicts = [issue.model_copy(update={"day": day}) for issue in result.conflicts]
         if result.schedule is not None:
             if schedule is None:
                 maps.seed_routes(Snapshot(trip=result.trip, schedule=result.schedule))
-                return self.scheduler(trip, maps)
+                return self.scheduler(trip, maps, allow_optional_skips=allow_optional_skips)
             resulting_schedule = schedule.with_day(day, result.schedule)
         conflicts.extend(transfer_conflicts(trip))
         previews = {}
@@ -466,7 +472,9 @@ class TripService:
         if draft is None and previous is not None:
             maps.seed_routes(previous)
         result = self.scheduler(revised, maps, previous_day, allow_optional_skips=False)
-        result = self._combine_day(full_trip, full_schedule, result, update.day, maps)
+        result = self._combine_day(
+            full_trip, full_schedule, result, update.day, maps, allow_optional_skips=False
+        )
         return self._save_recalculation(trip_id, base, result, maps, reused)
 
     def refresh_routes(self, trip_id: str, draft_id: str, refresh: DraftRefresh) -> Draft:

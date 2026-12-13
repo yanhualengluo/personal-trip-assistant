@@ -552,7 +552,7 @@ class Amap:
         self.areas: dict[str, AdministrativeArea] = {}
         self._search_cities: dict[str, AdministrativeArea] | None = None
         self._search_cities_lock = Lock()
-        self._request_lock = Lock()
+        self._request_locks: dict[str, Lock] = {}
         self._next_request: dict[str, float] = {}
 
     def _fetch(self, path: str, **params: str) -> dict:
@@ -579,7 +579,7 @@ class Amap:
     def _get(self, path: str, **params: str) -> dict:
         # Both driving API versions use one quota. Other endpoints are paced independently.
         service = "driving" if path.endswith("/driving") else path
-        with self._request_lock:
+        with self._request_locks.setdefault(service, Lock()):
             for attempt in range(2):
                 wait = self._next_request.get(service, 0) - monotonic()
                 if wait > 0:

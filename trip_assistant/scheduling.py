@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import time
 from itertools import combinations
 from math import ceil
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 
 from .constraints import (
     breaks_between,
+    budget_items,
     check_dining,
     check_walk,
     constraint_labels,
@@ -276,9 +278,10 @@ def apply_changes(previous: Snapshot, changes: Changes, maps: MapSession) -> Tri
         if kind == "set_activity_cost":
             activity["estimated_cost_cents"] = operation.estimated_cost_cents
             continue
-        if kind == "set_arrival_deadline":
+        if kind in {"set_arrival_deadline", "set_fixed_start"}:
+            field = "fixed_start" if kind == "set_fixed_start" else "latest_arrival"
             activity.update(
-                latest_arrival=operation.latest_arrival, optional=False, minimum_minutes=None
+                {field: getattr(operation, field)}, optional=False, minimum_minutes=None
             )
             continue
         if kind != "keep" and (
@@ -332,6 +335,8 @@ def reschedule_changes(
     requested = apply_changes(previous, changes, maps)
     optimize = any(op.type == "optimize_timing" for op in changes.operations)
     result = scheduler(requested, maps, None if optimize else previous)
+    if requested.total_budget_cents != previous.trip.total_budget_cents:
+        result.budget_request = requested
     if optimize and result.schedule is not None:
         result.differences = describe_changes(requested, result.trip, result.schedule, previous)
     return result
@@ -862,6 +867,7 @@ def describe_changes(
         ).title
         if before and after:
             for name, old_value, new_value in (
+                ("固定开始", _time_text(before.fixed_start), _time_text(after.fixed_start)),
                 ("最晚到达", _time_text(before.latest_arrival), _time_text(after.latest_arrival)),
                 ("开始时限", _time_text(before.earliest_start), _time_text(after.earliest_start)),
                 ("结束时限", _time_text(before.latest_finish), _time_text(after.latest_finish)),
@@ -968,6 +974,45 @@ def _time_text(value: time | None) -> str | None:
     return value.strftime("%H:%M") if value is not None else None
 
 
+@dataclass(frozen=True)
+class _Choice:
+    trip: Trip
+    schedule: Schedule
+    score: tuple[int, int, int]  # skipped stops, shifted minutes, travel minutes
+    cost: int
+
+
+def _within_budget(days: list[list[_Choice]], limit: int) -> list[_Choice] | None:
+    """Keep a prefix only if no cheaper prefix has an equal or better score."""
+    frontier = {0: ((0, 0, 0), [])}
+    for i, choices in enumerate(days):
+        following = days[i + 1][0].trip if i + 1 < len(days) else None
+        merged = {}
+        for choice in choices:
+            if (
+                following
+                and not following.from_current_position
+                and not same_city(choice.trip.activities[-1].place.city, following.origin.city)
+            ):
+                continue
+            for spent, (score, prefix) in frontier.items():
+                cost = spent + choice.cost
+                if cost > limit:
+                    continue
+                rank = tuple(a + b for a, b in zip(score, choice.score))
+                if cost not in merged or rank < merged[cost][0]:
+                    merged[cost] = rank, [*prefix, choice]
+        if not merged:
+            return None
+        frontier = {}
+        best = None
+        for cost, (rank, prefix) in sorted(merged.items()):
+            if best is None or rank < best:
+                frontier[cost] = rank, prefix
+                best = rank
+    return min(frontier.values(), key=lambda item: item[0])[1]
+
+
 def plan(
     trip: Trip,
     maps: MapSession,
@@ -975,8 +1020,6 @@ def plan(
     *,
     allow_optional_skips: bool = True,
 ) -> PlanningResult:
-    if not trip.additional_days:
-        return plan_day(trip, maps, previous, allow_optional_skips=allow_optional_skips)
     by_date = (
         {
             previous.trip.for_day(day).date: previous.for_day(day)
@@ -985,27 +1028,58 @@ def plan(
         if previous
         else {}
     )
-    planned_days = []
-    schedules = []
+    cap = trip.total_budget_cents
+    # Keep the usual first-feasible-layer search when the whole request already fits.
+    combine = (
+        cap is not None
+        and trip.day_count > 1
+        and allow_optional_skips
+        and sum(c or 0 for d in (trip, *trip.additional_days) for c in budget_items(d)) > cap
+    )
+    days = []
     previews = {}
     conflicts, warnings, differences = [], [], []
     for day in range(1, trip.day_count + 1):
         daily = trip.for_day(day)
-        result = plan_day(
-            daily, maps, by_date.get(daily.date), allow_optional_skips=allow_optional_skips
-        )
-        if result.schedule is not None:
-            planned_days.append(result.trip)
-            schedules.append(result.schedule)
-            previews[day] = result.schedule
-        elif preview := result.day_previews.get(1):
-            previews[day] = preview
-        conflicts.extend(issue.model_copy(update={"day": day}) for issue in result.conflicts)
-        warnings.extend(issue.model_copy(update={"day": day}) for issue in result.warnings)
-        differences.extend(diff.for_day(day) for diff in result.differences)
+        old = by_date.get(daily.date)
+        choices, issues = _day_choices(daily, maps, old, allow_optional_skips, combine)
+        if choices:
+            days.append(choices)
+            previews[day] = choices[0].schedule
+        else:
+            if preview := preview_day(daily, maps, old):
+                previews[day] = preview
+            conflicts.extend(
+                issue.model_copy(update={"day": day}) if trip.additional_days else issue
+                for issue in issues
+            )
     if conflicts:
+        for choices in days:
+            daily = choices[0].trip
+            number = (daily.date - trip.date).days + 1
+            warnings.extend(w.model_copy(update={"day": number}) for w in _day_warnings(daily))
         return PlanningResult(
             trip=trip, day_previews=previews, conflicts=conflicts, warnings=warnings
+        )
+    selected = _within_budget(days, cap) if combine else None
+    # If even the cheapest valid combination fails, preserve the previews for editing.
+    selected = selected or [choices[0] for choices in days]
+    planned_days = [choice.trip for choice in selected]
+    schedules = [choice.schedule for choice in selected]
+    for day, choice in enumerate(selected, 1):
+        requested = trip.for_day(day)
+        changes = describe_changes(
+            requested, choice.trip, choice.schedule, by_date.get(requested.date)
+        )
+        daily_warnings = _day_warnings(choice.trip)
+        if trip.additional_days:
+            changes = [diff.for_day(day) for diff in changes]
+            daily_warnings = [w.model_copy(update={"day": day}) for w in daily_warnings]
+        differences.extend(changes)
+        warnings.extend(daily_warnings)
+    if not trip.additional_days:
+        return PlanningResult(
+            trip=planned_days[0], schedule=schedules[0], warnings=warnings, differences=differences
         )
     planned = planned_days[0].model_copy(
         update={"additional_days": [daily.as_day() for daily in planned_days[1:]]}
@@ -1026,9 +1100,29 @@ def plan(
     )
 
 
-def plan_day(
-    trip: Trip, maps: MapSession, previous: Snapshot | None, *, allow_optional_skips: bool
-) -> PlanningResult:
+def _day_warnings(accepted: Trip) -> list[Issue]:
+    warnings = [
+        Issue(
+            code="opening_hours_unknown",
+            activity_id=activity.id,
+            message=f"{activity.place.name}的当天开放时段待核实。",
+        )
+        for activity in accepted.activities
+        if activity.opening_hours is None
+    ]
+    warnings.extend(
+        warning for warning in (dining_warning(accepted), review_day_budget(accepted)) if warning
+    )
+    return warnings
+
+
+def _day_choices(
+    trip: Trip,
+    maps: MapSession,
+    previous: Snapshot | None,
+    allow_optional_skips: bool,
+    collect_alternatives: bool,
+) -> tuple[list[_Choice], list[Issue]]:
     options = (
         [activity.id for activity in trip.activities if activity.optional]
         if allow_optional_skips
@@ -1041,8 +1135,8 @@ def plan_day(
     )
     rejected: dict[tuple, Issue] = {}
     attempts = []
+    feasible = []
     for drop_count in range(len(options) + 1):
-        feasible = []
         for dropped in combinations(options, drop_count):
             candidate = trip.model_copy(
                 update={"activities": [a for a in trip.activities if a.id not in dropped]}
@@ -1059,43 +1153,16 @@ def plan_day(
                 for item in result.items
             )
             travel = sum(leg.route.minutes for leg in result.legs)
-            feasible.append(((shift, travel), candidate, result))
-        if feasible:
-            _, accepted, schedule = min(feasible, key=lambda item: item[0])
-            warnings = [
-                Issue(
-                    code="opening_hours_unknown",
-                    activity_id=activity.id,
-                    message=f"{activity.place.name}的当天开放时段待核实。",
-                )
-                for activity in accepted.activities
-                if activity.opening_hours is None
-            ]
-            warnings.extend(
-                warning
-                for warning in (dining_warning(accepted), review_day_budget(accepted))
-                if warning
-            )
-            result = PlanningResult(
-                trip=accepted,
-                schedule=schedule,
-                warnings=warnings,
-                differences=describe_changes(trip, accepted, schedule, previous),
-            )
+            cost = sum(c or 0 for c in budget_items(candidate))
+            feasible.append(_Choice(candidate, result, (drop_count, shift, travel), cost))
+        if feasible and not collect_alternatives:
             break
-    else:
-        preview = preview_day(trip, maps, previous)
-        result = PlanningResult(
-            trip=trip,
-            conflicts=list(rejected.values()),
-            day_previews={1: preview} if preview else {},
-        )
     maps.trace.append(
         ToolCall(
             name="validate_schedule",
             arguments={"activity_ids": [a.id for a in trip.activities]},
-            result={"feasible": result.schedule is not None, "rejected": attempts},
-            ok=result.schedule is not None,
+            result={"feasible": bool(feasible), "rejected": attempts},
+            ok=bool(feasible),
         )
     )
-    return result
+    return sorted(feasible, key=lambda choice: choice.score), list(rejected.values())

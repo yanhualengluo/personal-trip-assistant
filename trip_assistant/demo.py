@@ -164,6 +164,18 @@ class DemoMap:
 
 
 def sample_trip(day: date | None = None) -> TripInput:
+    """Reproduce the museum example with the offline planner.
+
+    >>> from .maps import MapSession
+    >>> from .scheduling import hydrate, plan
+    >>> maps = MapSession(DemoMap(), CITY)
+    >>> trip = hydrate(sample_trip(), maps)
+    >>> plan(trip, maps).schedule.items[-1].arrival.isoformat(timespec="minutes")
+    '14:45'
+    >>> trip.departure = trip.departure.replace(hour=13)
+    >>> plan(trip, maps).conflicts[0].code
+    'late_arrival'
+    """
     return TripInput.model_validate(
         {
             "title": "博物馆和下午演出",
@@ -186,6 +198,7 @@ def sample_trip(day: date | None = None) -> TripInput:
                     "place_id": "cafe",
                     "title": "喝咖啡",
                     "duration_minutes": 20,
+                    "minimum_minutes": 20,
                     "optional": True,
                 },
                 {

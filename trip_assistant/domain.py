@@ -387,6 +387,8 @@ class Difference(Schema):
 
 class PlanningResult(Schema):
     trip: Trip
+    # Preserve unpruned options until an edited day is combined with the other days.
+    budget_request: Trip | None = Field(default=None, exclude=True)
     schedule: Schedule | None = None
     day_previews: dict[int, DaySchedule] = Field(default_factory=dict)
     conflicts: list[Issue] = Field(default_factory=list)
@@ -449,6 +451,11 @@ class SetTravelMode(ActivityChange):
 class SetArrivalDeadline(ActivityChange):
     type: Literal["set_arrival_deadline"]
     latest_arrival: Clock
+
+
+class SetFixedStart(ActivityChange):
+    type: Literal["set_fixed_start"]
+    fixed_start: Clock
 
 
 class SetActivityCost(ActivityChange):
@@ -519,6 +526,7 @@ Operation = Annotated[
     | SetMode
     | SetTravelMode
     | SetArrivalDeadline
+    | SetFixedStart
     | SetActivityCost
     | Remove
     | Delay

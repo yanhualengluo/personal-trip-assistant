@@ -1,6 +1,6 @@
 [project]
 name = "personal-trip-assistant"
-version = "3.1.1"
+version = "3.2.0"
 description = "同城及跨城行程的创建与动态重排"
 requires-python = ">=3.11,<3.15"
 dependencies = [
