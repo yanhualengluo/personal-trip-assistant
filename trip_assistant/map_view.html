@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>行程地图</title>
+<style>
+  body { margin: 0; font: 14px system-ui, sans-serif; color: #172733; background: #f3f7f7; }
+  main { display: grid; grid-template-rows: auto minmax(260px, 1fr) auto; height: 100dvh; }
+  header, footer { display: flex; padding: 8px 12px; gap: 12px; align-items: center; background: #fff; }
+  header { justify-content: space-between; }
+  footer { overflow-x: auto; white-space: nowrap; }
+  #map { position: relative; min-height: 0; display: grid; align-items: center; }
+  #map img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  #map p { margin: 14px; }
+  #workspace { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  #workspace.official { grid-template-columns: minmax(0, 1.3fr) minmax(220px, 1fr); }
+  #official-panel { min-width: 0; overflow: auto; background: #fff; border-left: 1px solid #d5e3e1; }
+  #official-panel p { margin: 14px; }
+  #map-actions { display: flex; align-items: center; gap: 8px; }
+  @media (max-width: 560px) {
+    #workspace.official { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(155px, 1fr) minmax(0, 1fr); }
+    #official-panel { border-left: none; border-top: 1px solid #d5e3e1; }
+  }
+  button { font: inherit; color: #126d8a; background: #fff; border: 1px solid #b9d2d8; border-radius: 5px; padding: 4px 10px; }
+  button[aria-pressed="true"] { background: #e4f2f4; }
+  footer span { flex: 0 0 auto; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <strong>高德行程地图</strong>
+    <div id="map-actions">
+      <button id="official-toggle" type="button" aria-pressed="false" hidden>高德官方方案</button>
+      <button id="traffic" type="button" aria-pressed="false">显示实时路况</button>
+    </div>
+  </header>
+  <div id="workspace">
+    <div id="map" aria-live="polite"><p>正在加载地图…</p></div>
+    <aside id="official-panel" aria-label="高德官方路线详情" hidden></aside>
+  </div>
+  <footer id="stops" aria-label="行程站点"></footer>
+</main>
+<script>
+  const key = __AMAP_JS_KEY__;
+  const container = document.getElementById('map');
+  const traffic = document.getElementById('traffic');
+  const workspace = document.getElementById('workspace');
+  const officialToggle = document.getElementById('official-toggle');
+  const officialPanel = document.getElementById('official-panel');
+  let scene;
+  try {
+    scene = JSON.parse(decodeURIComponent(window.location.hash.slice(1)));
+  } catch {
+    scene = { markers: [], paths: [] };
+  }
+  if (!scene || typeof scene !== 'object') scene = { markers: [], paths: [] };
+  if (!Array.isArray(scene.markers)) scene.markers = [];
+  if (!Array.isArray(scene.paths)) scene.paths = [];
+  scene.markers.forEach((point, index) => {
+    const stop = document.createElement('span');
+    stop.textContent = `${index + 1}. ${point.name}`;
+    document.getElementById('stops').append(stop);
+  });
+
+  function showMessage(message) {
+    const line = document.createElement('p');
+    line.textContent = message;
+    container.replaceChildren(line);
+  }
+
+  let staticVersion = 0;
+  async function loadStatic() {
+    const version = ++staticVersion;
+    showMessage('正在加载高德地图预览…');
+    try {
+      const response = await fetch('/map/static', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({markers: scene.markers, paths: scene.paths,
+          traffic: traffic.getAttribute('aria-pressed') === 'true'}),
+      });
+      if (!response.ok) {
+        const details = await response.json().catch(() => ({}));
+        throw new Error(details.detail?.message || '暂时无法加载高德地图预览。');
+      }
+      const blob = await response.blob();
+      if (version !== staticVersion) return;
+      const image = document.createElement('img');
+      const objectUrl = URL.createObjectURL(blob);
+      image.alt = '高德地图上的行程站点和路线';
+      image.onload = () => URL.revokeObjectURL(objectUrl);
+      image.src = objectUrl;
+      container.replaceChildren(image);
+    } catch (error) {
+      if (version === staticVersion) showMessage(error.message);
+    }
+  }
+
+  let map, trafficLayer, officialPlanner;
+  let overlays = [];
+  let officialAttempt = 0;
+  const planModes = {walking: 'Walking', cycling: 'Riding', transit: 'Transfer', driving: 'Driving'};
+  function pointIsValid(point) {
+    return Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+  }
+  function loadInteractive() {
+    try {
+      const markers = scene.markers.filter(item => pointIsValid(item.position));
+      if (!markers.length) return loadStatic();
+      container.replaceChildren();
+      map = new AMap.Map('map', {zoom: 13, center: markers[0].position, resizeEnable: true});
+      overlays = markers.map((point, index) => new AMap.Marker({
+        position: point.position, title: `${index + 1}. ${point.name}`,
+      }));
+      for (const path of scene.paths) {
+        if (Array.isArray(path) && path.length > 1 && path.every(pointIsValid)) {
+          overlays.push(new AMap.Polyline({path, strokeColor: '#008A4B', strokeWeight: 9,
+            isOutline: true, outlineColor: '#FFFFFF', borderWeight: 3, lineJoin: 'round',
+            lineCap: 'round', showDir: true}));
+        }
+      }
+      map.add(overlays);
+      if (overlays.length > 1) map.setFitView(overlays, true, [35, 35, 35, 35]);
+      AMap.plugin(['AMap.ToolBar', 'AMap.Scale', 'AMap.MapType', 'AMap.Geolocation'], () => {
+        map.addControl(new AMap.ToolBar());
+        map.addControl(new AMap.Scale());
+        map.addControl(new AMap.MapType());
+        map.addControl(new AMap.Geolocation({zoomToAccuracy: true}));
+      });
+      if (traffic.getAttribute('aria-pressed') === 'true') {
+        trafficLayer = new AMap.TileLayer.Traffic({zIndex: 10});
+        map.add(trafficLayer);
+      }
+      const route = scene.official_route;
+      if (route && pointIsValid(route.origin) && pointIsValid(route.destination)
+          && Object.hasOwn(planModes, route.mode)) {
+        officialToggle.hidden = false;
+      }
+    } catch {
+      map = null;
+      loadStatic();
+    }
+  }
+  function setOfficialPanel(enabled) {
+    officialToggle.setAttribute('aria-pressed', String(enabled));
+    officialToggle.textContent = enabled ? '返回行程路线' : '高德官方方案';
+    officialPanel.hidden = !enabled;
+    workspace.classList.toggle('official', enabled);
+  }
+  function showOfficialMessage(message) {
+    const line = document.createElement('p');
+    line.textContent = message;
+    officialPanel.replaceChildren(line);
+  }
+  officialToggle.addEventListener('click', () => {
+    if (!map) return;
+    if (officialToggle.getAttribute('aria-pressed') === 'true') {
+      ++officialAttempt;
+      if (officialPlanner) officialPlanner.clear();
+      officialPanel.replaceChildren();
+      setOfficialPanel(false);
+      map.add(overlays);
+      if (overlays.length > 1) map.setFitView(overlays, true, [35, 35, 35, 35]);
+      return;
+    }
+    const route = scene.official_route;
+    const mode = planModes[route.mode];
+    const attempt = ++officialAttempt;
+    setOfficialPanel(true);
+    officialToggle.disabled = true;
+    showOfficialMessage('正在查询高德官方路线…');
+    const timeout = window.setTimeout(() => {
+      if (attempt !== officialAttempt) return;
+      ++officialAttempt;
+      officialToggle.disabled = false;
+      showOfficialMessage('高德路线查询超时，可以返回查看行程路线。');
+    }, 15000);
+    AMap.plugin([`AMap.${mode}`], () => {
+      if (attempt !== officialAttempt) return;
+      try {
+        const Planner = AMap[mode];
+        const options = {map, panel: officialPanel.id};
+        if (route.mode === 'transit' && route.city) options.city = route.city;
+        officialPlanner = new Planner(options);
+        const start = new AMap.LngLat(...route.origin);
+        const end = new AMap.LngLat(...route.destination);
+        officialPanel.replaceChildren();
+        officialPlanner.search(start, end, status => {
+          if (attempt !== officialAttempt) return;
+          window.clearTimeout(timeout);
+          officialToggle.disabled = false;
+          if (status === 'complete') map.remove(overlays);
+          else showOfficialMessage('高德暂未返回官方路线，可以返回查看行程路线。');
+        });
+      } catch {
+        window.clearTimeout(timeout);
+        officialToggle.disabled = false;
+        showOfficialMessage('高德路线组件加载失败，可以返回查看行程路线。');
+      }
+    });
+  });
+  traffic.addEventListener('click', () => {
+    const enabled = traffic.getAttribute('aria-pressed') !== 'true';
+    traffic.setAttribute('aria-pressed', String(enabled));
+    traffic.textContent = enabled ? '隐藏实时路况' : '显示实时路况';
+    if (!map) return loadStatic();
+    if (enabled) {
+      trafficLayer = trafficLayer || new AMap.TileLayer.Traffic({zIndex: 10});
+      map.add(trafficLayer);
+    } else if (trafficLayer) map.remove(trafficLayer);
+  });
+  if (!scene.markers.length) {
+    traffic.disabled = true;
+    showMessage('选择地点后即可查看地图。');
+  } else if (!key) {
+    loadStatic();
+  } else {
+    window._AMapSecurityConfig = {serviceHost: `${window.location.origin}/_AMapService`};
+    const script = document.createElement('script');
+    script.src = 'https://webapi.amap.com/maps?v=2.0&key=' + encodeURIComponent(key);
+    script.onload = loadInteractive;
+    script.onerror = loadStatic;
+    document.head.append(script);
+  }
+</script>
+</body>
+</html>

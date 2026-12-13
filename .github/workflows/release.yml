@@ -1,0 +1,24 @@
+name: Publish release
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the annotated version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          id=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
+          gh api "$repo/git/tags/$id" --jq '.message' > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "个人出行助手 $TAG" --notes-file "$RUNNER_TEMP/notes.md"
