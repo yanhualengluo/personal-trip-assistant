@@ -1,7 +1,7 @@
 name: Publish release
 on:
   push:
-    tags: ['v*.*.*']
+    tags: ['v*.*.*', 'web-v*.*.*']
     branches: ['notes/v*.*.*']
   workflow_dispatch:
     inputs:
@@ -28,7 +28,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG=${VERSION#notes/}
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^(web-)?v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           # A checkout of the tag can point directly to the commit. Fetch the annotated object.
           repo="repos/$GITHUB_REPOSITORY"
           id=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
@@ -40,15 +40,25 @@ jobs:
           fi
           [[ "$VERSION" == "$TAG" ]]
           sha=$(git rev-parse "$TAG^{commit}")
-          run=$(gh run list -w windows.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
-          test -n "$run" || { echo "Wait for the Windows build of $sha to pass"; exit 1; }
-          gh run download "$run" -n windows
-          # The Android signing key stays on the maintainer's machine.
-          git show "refs/remotes/origin/apk-$TAG:TripAssistant.apk" > TripAssistant.apk
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify TripAssistant.apk
           git show "$sha:trip_assistant/local.html" > TripAssistant.html
-          unzip -p TripAssistant.apk assets/local.html | cmp - TripAssistant.html
+          title="个人出行助手 $TAG"
+          if [[ "$TAG" == web-* ]]; then
+            title="个人出行助手 浏览器版 ${TAG#web-}"
+            base=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$sha")
+            gh release download "$base" -p TripAssistant.exe -p TripAssistant.apk -p SHA256SUMS.txt
+            for file in TripAssistant.{exe,apk}; do
+              sha256sum "$file" | grep -Fx -f - SHA256SUMS.txt
+            done
+          else
+            run=$(gh run list -w windows.yml --commit "$sha" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+            test -n "$run" || { echo "Wait for the Windows build of $sha to pass"; exit 1; }
+            gh run download "$run" -n windows
+            # The Android signing key stays on the maintainer's machine.
+            git show "refs/remotes/origin/apk-$TAG:TripAssistant.apk" > TripAssistant.apk
+            signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+            "$signer" verify TripAssistant.apk
+            unzip -p TripAssistant.apk assets/local.html | cmp - TripAssistant.html
+          fi
           sha256sum TripAssistant.{exe,apk,html} > SHA256SUMS.txt
           gh release create "$TAG" --verify-tag --notes-file notes.md \
-            --title "个人出行助手 $TAG" TripAssistant.{exe,apk,html} SHA256SUMS.txt
+            --latest --title "$title" TripAssistant.{exe,apk,html} SHA256SUMS.txt
