@@ -29,6 +29,24 @@ class Settings(BaseSettings):
     amap_js_security_code: SecretStr | None = None
     database_url: str = "sqlite:///./trip_assistant.db"
     api_url: str = "http://127.0.0.1:8000"
+    state_dir: Path = Path(".travel-agent")
+    postgres_dsn: SecretStr | None = None
+    embedding_url: HttpUrl | None = None
+    reranker_url: HttpUrl | None = None
+    prompt_version: Literal["v1", "v2"] = "v2"
+    agent_strategy: Literal["single", "supervisor"] = "single"
+    context_strategy: Literal["dynamic", "full"] = "dynamic"
+    replan_strategy: Literal["local", "full"] = "local"
+    retrieval_strategy: Literal["hybrid", "vector"] = "hybrid"
+    parallel_tools: bool = True
+    cache_ttl: float = Field(60, ge=0)
+    model_calls: int = Field(5, ge=1)
+    repair_limit: int = Field(2, ge=0, le=4)
+    allowed_tools: list[str] | None = None
+    token_budget: int | None = Field(default=None, ge=128)
+    langfuse_url: HttpUrl | None = None
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
     workspace_enabled: bool = True
     log_file: Path = Path("logs/api.log")
 

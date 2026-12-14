@@ -25,3 +25,7 @@ logs/
 *.keystore
 *.p12
 *.apk
+
+.travel-agent/
+/cases.jsonl
+/baseline.jsonl

@@ -234,6 +234,9 @@ class DemoChat:
         if not tools or json_output:
             raise ValueError("演示助手只支持固定工具调用场景")
         available = {tool["function"]["name"] for tool in tools}
+        if "research_trip" in available:
+            query = json.loads(messages[-1]["content"])["request"]
+            return self._calls(("research_trip", {"query": query[:120], "focus": "admission"}))
         if "propose_workspace_records" in available:
             if messages[-1]["content"].strip() == WORKSPACE_IMPORT_EXAMPLE:
                 return self._calls(

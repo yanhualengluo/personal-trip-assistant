@@ -25,6 +25,7 @@ from .domain import (
     TripSummary,
     TripWorkspace,
 )
+from .harness import draft_key
 
 
 class Base(DeclarativeBase):
@@ -171,10 +172,18 @@ class Repository:
                 raise TripError("version_not_found", "找不到该历史版本", 404)
             return Snapshot.model_validate(row.snapshot)
 
+    def draft_for_task(self, key: str) -> Draft | None:
+        with self.sessions() as session:
+            row = session.get(DraftRow, key)
+            return self._view(row) if row else None
+
     def save_draft(
         self, trip_id: str | None, base: int, result: PlanningResult, trace: list[ToolCall]
     ) -> Draft:
         with self.sessions.begin() as session:
+            key = draft_key.get()
+            if key and (existing := session.get(DraftRow, key)):
+                return self._view(existing)
             if trip_id is None:
                 trip_id = uuid4().hex
                 session.add(TripRow(id=trip_id, title=result.trip.title, current_version=0))
@@ -182,7 +191,7 @@ class Repository:
             else:
                 self._require_trip_for_write(session, trip_id)
             row = DraftRow(
-                id=uuid4().hex,
+                id=key or uuid4().hex,
                 trip_id=trip_id,
                 base_version=base,
                 status="pending" if result.schedule else "blocked",

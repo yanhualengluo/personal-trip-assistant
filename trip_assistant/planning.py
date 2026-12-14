@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from .constraints import review_trip_budget
+from .constraints import budget_items, review_trip_budget
 from .domain import (
     MODE_LABELS,
     RAIL_MODES,
@@ -26,6 +26,7 @@ from .domain import (
     DraftRefresh,
     PlanningResult,
     PositionUpdate,
+    Reorder,
     RouteModeUpdate,
     Schedule,
     Snapshot,
@@ -36,7 +37,9 @@ from .domain import (
     TripInput,
     TripStore,
     conversation_travel_mode,
+    minutes,
 )
+from .harness import context_notes
 from .maps import MapSession, TravelData, leg_mode, same_city
 from .scheduling import (
     Scheduler,
@@ -340,10 +343,35 @@ class TripService:
             return result
         if result.trip.date != full_trip.for_day(day).date:
             raise TripError("itinerary_day_date", "本次调整须保留该天的日期。")
+        if self.agent and self.agent.settings.replan_strategy == "full" and schedule:
+            updated = full_trip.with_day(day, result.budget_request or result.trip)
+            return self.scheduler(
+                updated,
+                maps,
+                Snapshot(trip=full_trip, schedule=schedule),
+                allow_optional_skips=allow_optional_skips,
+            )
         if result.budget_request:
-            trip = full_trip.with_day(day, result.budget_request)
-            previous = Snapshot(trip=full_trip, schedule=schedule) if schedule else None
-            return self.scheduler(trip, maps, previous, allow_optional_skips=allow_optional_skips)
+            requested = full_trip.with_day(day, result.budget_request)
+            cap = requested.total_budget_cents
+            # Only a binding shared cap requires reconsidering otherwise unchanged days.
+            if (
+                not schedule
+                or not result.schedule
+                or (
+                    cap is not None
+                    and sum(
+                        cost or 0
+                        for d in (requested, *requested.additional_days)
+                        for cost in budget_items(d)
+                    )
+                    > cap
+                )
+            ):
+                previous = Snapshot(trip=full_trip, schedule=schedule) if schedule else None
+                return self.scheduler(
+                    requested, maps, previous, allow_optional_skips=allow_optional_skips
+                )
         trip = full_trip.with_day(day, result.trip)
         resulting_schedule = None
         conflicts = [issue.model_copy(update={"day": day}) for issue in result.conflicts]
@@ -378,6 +406,63 @@ class TripService:
                 }
             )
         )
+
+    def candidates(self, trip_id: str, day: int, draft_id: str | None = None):
+        """Compare adjacent swaps without crossing fixed appointments or changing other days."""
+        base, current = self.repository.current(trip_id)
+        if draft_id:
+            draft = self._editable_draft(trip_id, draft_id, base)
+            trip, schedule = draft.result.trip, draft.result.schedule
+        elif current:
+            trip, schedule = current.trip, current.schedule
+        else:
+            raise TripError("no_confirmed_version", "请先选择要比较的草稿", 409)
+        daily = trip.for_day(day)
+        prior = schedule.for_day(day) if schedule else Schedule(items=[], legs=[])
+        baseline = Snapshot(trip=daily, schedule=prior)
+        maps = self.travel_data.for_trip(trip)
+        if draft_id:
+            self._reuse_draft_routes(draft, maps)
+        else:
+            maps.seed_routes(current)
+        activities = daily.activities
+        original = [a.id for a in activities]
+        orders = [original]
+        for i, (left, right) in enumerate(zip(activities, activities[1:])):
+            if left.locked or right.locked or left.terminal or right.terminal:
+                continue
+            if not same_city(left.place.city, right.place.city):
+                continue
+            orders.append([*original[:i], right.id, left.id, *original[i + 2 :]])
+        starts = {item.activity_id: minutes(item.start) for item in prior.items}
+        ranked = {}
+        rejected = []
+        for order in orders:
+            changes = Changes(operations=[Reorder(activity_ids=order)], day=day, base_version=base)
+            result = reschedule_changes(baseline, changes, maps, self.scheduler)
+            full = self._combine_day(trip, schedule, result, day, maps)
+            if full.schedule is None:
+                rejected.extend(full.conflicts)
+                continue
+            accepted = full.schedule.for_day(day)
+            ids = tuple(item.activity_id for item in accepted.items)
+            if ids in ranked:
+                continue
+            shift = sum(
+                abs(minutes(item.start) - starts.get(item.activity_id, minutes(item.start)))
+                for item in accepted.items
+            )
+            travel = sum(leg.route.minutes for leg in accepted.legs)
+            ranked[ids] = {
+                "changes": changes,
+                "schedule": accepted,
+                "score": (len(original) - len(ids), shift, travel),
+                "warnings": full.warnings,
+            }
+        return {
+            "options": sorted(ranked.values(), key=lambda item: item["score"]),
+            "conflicts": [] if ranked else rejected,
+        }
 
     def change(self, trip_id: str, changes: Changes) -> Draft:
         base, previous, maps = self._basis(trip_id)
@@ -560,6 +645,11 @@ class TripService:
         base, previous, maps = self._basis(trip_id)
         return self._edit_chat(adjustment, trip_id, base, previous.trip, previous.schedule, maps)
 
+    @staticmethod
+    def creation_scope(creation: Creation):
+        form = creation.previous_form
+        return f"form:{sha256(form.model_dump_json().encode()).hexdigest()}" if form else None
+
     def create_in_chat(self, creation: Creation) -> ChatResult:
         form = creation.previous_form
         return self._chat(
@@ -569,9 +659,7 @@ class TripService:
             conversation_first=creation.conversation_first and form is None,
             plan_requested=creation.plan_requested,
             revision_form=form,
-            revision_scope=f"form:{sha256(form.model_dump_json().encode()).hexdigest()}"
-            if form
-            else None,
+            revision_scope=self.creation_scope(creation),
         )
 
     def creation_history(self, clarification_id: str) -> ChatResult:
@@ -619,7 +707,7 @@ class TripService:
         scope: str | None = None,
         previews: dict[int, DaySchedule] | None = None,
     ) -> ChatResult:
-        saved = self._chat_history(adjustment, trip_id, base, scope, maps.city)
+        saved = self.chat_history(adjustment, trip_id, base, scope, maps.city)
         requests = [
             adjustment.request,
             *(item["content"] for item in reversed(saved[0]) if item["role"] == "user"),
@@ -667,7 +755,7 @@ class TripService:
             saved=saved,
         )
 
-    def _chat_history(self, adjustment, trip_id, base, revision_scope, city):
+    def chat_history(self, adjustment, trip_id, base, revision_scope, city):
         identifier = adjustment.clarification_id
         if identifier is None:
             return [], []
@@ -700,7 +788,7 @@ class TripService:
         scope = revision_scope or maps.city
         use_version_clarification = trip_id is not None and revision_scope is None
         if saved is None:
-            saved = self._chat_history(adjustment, trip_id, base, revision_scope, maps.city)
+            saved = self.chat_history(adjustment, trip_id, base, revision_scope, maps.city)
         messages, trace = saved
         maps.trace.extend(trace)
         if previous is not None:
@@ -727,9 +815,11 @@ class TripService:
                 for selection in (adjustment.origin, adjustment.destination)
             )
         messages.append({"role": "user", "content": content})
-        if not conversation_first and len(messages) > 11:
-            raise TripError("clarification_limit", "追问轮次过多，请合并信息后重新提交", 422)
-        context = creation_context(messages) if conversation_first else messages
+        context = (
+            messages
+            if self.agent.settings.context_strategy == "full"
+            else creation_context(messages)
+        )
         context_stats = ContextStats(
             history_messages=len(messages),
             included_messages=len(context),
@@ -744,6 +834,9 @@ class TripService:
                 previous,
                 maps,
                 context,
+                notes=context_notes(messages, context),
+                history=messages,
+                strategy=adjustment.agent_strategy,
                 prepare_form=prepare_form,
                 revision_form=revision_form,
                 conversation_first=conversation_first,
@@ -761,6 +854,7 @@ class TripService:
         except TripError as error:
             maps.failure("agent_request", {"operation": "adjust" if trip_id else "create"}, error)
             raise
+        context_stats.execution = state.get("execution")
         suggestions = maps.recent_suggestions()
         if "result" in state:
             result = state["result"]

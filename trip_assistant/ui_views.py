@@ -865,6 +865,7 @@ def chat_form(health, trip_id=None, *, draft=None, day=1):
     demo = health["agent_mode"] == "demo"
     conversation_first = draft is None and trip_id is None
     payload = {"conversation_first": True} if conversation_first else {"day": day}
+    payload["agent_strategy"] = "supervisor" if st.session_state.get("use-team") else "single"
     if draft:
         base_trip, draft_id = draft["trip_id"], draft["id"]
         key = f"revise-draft:{draft_id}"
@@ -1021,6 +1022,16 @@ def chat_form(health, trip_id=None, *, draft=None, day=1):
         st.session_state[f"chat-error:{key}"] = error
         st.session_state[f"chat-restore:{key}"] = submitted_text
         st.rerun()
+    report = (result.get("context") or {}).get("execution") or {}
+    if report.get("strategy") == "supervisor":
+        outcome = report.get("research")
+        summary = {
+            "complete": "已找到相关资料",
+            "empty": "未找到相关资料，已按现有信息规划",
+            "fallback": "资料核查失败，已沿用可用资料",
+            "budget": "预算留给规划",
+        }.get(outcome, "直接规划")
+        st.session_state["team-report"] = f"上次协作 · {summary} · 模型调用 {report['calls']} 次"
     history = result.get("messages") or [*history, {"role": "user", "content": submitted_text}]
     if new_draft := result["draft"]:
         st.session_state.pop(key, None)

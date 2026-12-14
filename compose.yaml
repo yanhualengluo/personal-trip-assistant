@@ -1,0 +1,26 @@
+services:
+  api:
+    build: .
+    image: travel-agent:local
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["local:/data"]
+    env_file:
+      - path: .env.docker
+        required: false
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "from urllib.request import urlopen; urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  web:
+    image: travel-agent:local
+    pull_policy: never
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["streamlit", "run", "/app/trip_assistant/ui.py", "--server.address=0.0.0.0", "--server.headless=true", "--browser.gatherUsageStats=false"]
+    environment:
+      TRIP_API_URL: http://api:8000
+    ports: ["127.0.0.1:8501:8501"]
+volumes:
+  local:

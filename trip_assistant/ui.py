@@ -436,6 +436,13 @@ def show_trip_sidebar(trips, active):
             st.rerun()
         with action:
             planning_conversation_controls()
+        st.toggle(
+            "多智能体协作",
+            key="use-team",
+            help="先由研究助手核查资料，再交给规划助手排程。真实模式可能额外调用一次模型。",
+        )
+        if st.session_state.get("use-team") and (report := st.session_state.get("team-report")):
+            st.caption(report)
         if trips:
             st.caption("行程记录")
         for trip_id, trip in trips.items():

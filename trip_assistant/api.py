@@ -49,6 +49,7 @@ from .domain import (
     TripSummary,
     WorkspaceStore,
 )
+from .harness import tracer
 from .maps import (
     Amap,
     AttractionProvider,
@@ -63,6 +64,7 @@ from .maps import (
 from .planning import TripService
 from .scheduling import Scheduler, plan
 from .storage import Repository
+from .tasks import router as task_routes
 
 
 def log_planning(request: Request, result: Draft | ChatResult) -> Draft | ChatResult:
@@ -121,6 +123,7 @@ def create_app(
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         log.addHandler(handler)
         app.state.local_log = log
+        tracing = tracer(config)
         repository: TripStore | None = None
         try:
             repository = repository_factory(config.database_url)
@@ -153,7 +156,15 @@ def create_app(
                 app.state.service = TripService(
                     repository,
                     TravelData(maps, attractions=attraction_provider, weather=weather_provider),
-                    TripAgent(chat_model, scheduler) if chat_model is not None else None,
+                    TripAgent(
+                        chat_model,
+                        scheduler,
+                        token_budget=config.token_budget,
+                        tracer=tracing,
+                        settings=config,
+                    )
+                    if chat_model is not None
+                    else None,
                     scheduler=scheduler,
                 )
                 app.state.demo = demo
@@ -164,6 +175,8 @@ def create_app(
         finally:
             if repository is not None:
                 repository.close()
+            if tracing:
+                tracing.flush()
             log.removeHandler(handler)
             handler.close()
 
@@ -174,6 +187,7 @@ def create_app(
     def service(request: Request) -> TripService:
         return request.app.state.service
 
+    app.include_router(task_routes)
     if workspace is not None:
         app.include_router(workspace.workspace_routes(service, log_planning))
 
@@ -393,6 +407,15 @@ def create_app(
     @app.delete("/trips/{trip_id}", status_code=204)
     def delete_trip(trip_id: Identifier, svc: TripService = Depends(service)):
         svc.repository.delete_trip(trip_id)
+
+    @app.get("/trips/{trip_id}/candidates")
+    def candidates(
+        trip_id: Identifier,
+        day: int = 1,
+        draft_id: Identifier | None = None,
+        svc: TripService = Depends(service),
+    ):
+        return svc.candidates(trip_id, day, draft_id)
 
     @app.get("/trips/{trip_id}/drafts", response_model=list[Draft])
     def drafts(trip_id: Identifier, svc: TripService = Depends(service)):

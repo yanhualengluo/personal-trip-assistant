@@ -202,6 +202,9 @@ class MapSession:
         except TripError as error:
             self.failure("search_places", arguments, error)
             raise
+        return self.record_search(arguments, result)
+
+    def record_search(self, arguments, result):
         self.searched_cities.update({place.id: place.city for place in result})
         self.trace.append(
             ToolCall(
@@ -589,7 +592,7 @@ class Amap:
                 try:
                     return self._fetch(path, **params)
                 except TripError as error:
-                    if error.code != "map_rate_limited":
+                    if error.code not in ("map_rate_limited", "map_timeout"):
                         raise
                     self._next_request[service] = monotonic() + AMAP_REQUEST_INTERVAL
                     if attempt:

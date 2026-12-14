@@ -1,12 +1,13 @@
 [project]
 name = "personal-trip-assistant"
-version = "3.2.0"
+version = "3.3.0"
 description = "同城及跨城行程的创建与动态重排"
 requires-python = ">=3.11,<3.15"
 dependencies = [
     "fastapi>=0.115,<1",
     "httpx[socks]>=0.28,<1",
     "langgraph>=1,<2",
+    "langgraph-checkpoint-sqlite>=3,<4",
     "pydantic>=2.11,<3",
     "pydantic-settings>=2.8,<3",
     "python-docx>=1.1,<2",
@@ -18,6 +19,18 @@ dependencies = [
 
 [project.scripts]
 trip-assistant = "trip_assistant.launcher:main"
+
+[project.optional-dependencies]
+postgres = [
+    "langgraph-checkpoint-postgres>=3,<4",
+    "psycopg[binary]>=3.2,<4",
+]
+mcp = [
+    "mcp>=1.12,<2",
+]
+tracing = [
+    "langfuse>=3.10,<4",
+]
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.12,<1"]

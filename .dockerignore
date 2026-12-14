@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!uv.lock
+!trip_assistant/
+!trip_assistant/*.py
+!trip_assistant/*.html
+!trip_assistant/assets/
+!trip_assistant/assets/*.css
+!trip_assistant/assets/*.svg
+!trip_assistant/assets/*.webp
+trip_assistant/evaluation.py
+trip_assistant/**/__pycache__/

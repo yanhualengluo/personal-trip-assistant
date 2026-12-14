@@ -653,6 +653,7 @@ class HealthStatus(Schema):
 
 
 class Adjustment(Schema):
+    agent_strategy: Literal["single", "supervisor"] | None = None
     request: Annotated[str, StringConstraints(min_length=1, max_length=1200)]
     clarification_id: str | None = None
     day: int = Field(default=1, ge=1)
@@ -703,6 +704,7 @@ class DraftRefresh(Schema):
 
 
 class ContextStats(Schema):
+    execution: dict | None = None
     history_messages: int
     included_messages: int
     included_characters: int
