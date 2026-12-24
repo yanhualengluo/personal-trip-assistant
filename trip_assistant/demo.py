@@ -28,7 +28,7 @@ PLACES = [
         id=identifier,
         name=name,
         city=CITY,
-        source="固定演示数据",
+        source="内置示例数据",
         longitude=DEMO_COORDINATES.get(identifier, (None, None))[0],
         latitude=DEMO_COORDINATES.get(identifier, (None, None))[1],
         type_code=DEMO_ATTRACTION_TYPES.get(identifier),
@@ -47,7 +47,7 @@ PLACES.append(
         id="neighbor-gallery",
         name="邻城美术馆",
         city=NEIGHBOR_CITY,
-        source="固定演示数据",
+        source="内置示例数据",
         type_code="140100",
     )
 )
@@ -77,7 +77,7 @@ DEMO_CITY_ATTRACTIONS = {
 
 
 class DemoMap:
-    name = "固定演示数据"
+    name = "内置示例数据"
 
     def matches_city(self, place: Place, city: str) -> bool:
         return same_city(place.city, city)
@@ -191,7 +191,7 @@ def sample_trip(day: date | None = None) -> TripInput:
                     "title": "参观博物馆",
                     "duration_minutes": 90,
                     "opening_hours": [{"opens": "10:00", "closes": "16:00"}],
-                    "hours_source": "固定演示数据",
+                    "hours_source": "内置示例数据",
                 },
                 {
                     "id": "coffee",
@@ -265,7 +265,7 @@ class DemoChat:
                     )
                 )
             return self._calls(
-                ("propose_workspace_records", {"missing": ["可以试试页面中的固定演示文字"]})
+                ("propose_workspace_records", {"missing": ["请使用页面中的示例文本"]})
             )
         latest = [
             entry["content"].partition(f"\n{TRAVEL_MODE_SELECTION}")[0].removesuffix("\n安排行程")
@@ -324,7 +324,7 @@ class DemoChat:
                     (
                         "ask_user",
                         {
-                            "question": f"本地演示可以输入「{CREATE_EXAMPLE}」或「{RECOMMEND_EXAMPLE}」"
+                            "question": f"示例模式下可输入「{CREATE_EXAMPLE}」或「{RECOMMEND_EXAMPLE}」"
                         },
                     )
                 )
@@ -388,7 +388,7 @@ class DemoChat:
                 )
             )
         return self._calls(
-            ("ask_user", {"question": f"本地演示支持：{ADJUST_EXAMPLE}或{SECOND_EXAMPLE}"})
+            ("ask_user", {"question": f"示例模式下可输入{ADJUST_EXAMPLE}或{SECOND_EXAMPLE}"})
         )
 
     @staticmethod

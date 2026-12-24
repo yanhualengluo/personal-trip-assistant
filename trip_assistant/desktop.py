@@ -32,7 +32,7 @@ class Desktop:
         self.actions = ttk.Frame(box)
         self.actions.pack(fill="x")
         self.button("规划自己的行程 · 无需密钥", self.local)
-        self.button("体验完整流程 · 固定示例", lambda: self.start(False))
+        self.button("体验完整流程 · 内置行程", lambda: self.start(False))
         self.button("千问与高德 · 真实规划", self.live)
         self.button("更换密钥", self.settings)
         self.control = ttk.Button(box, text="停止服务，返回首页", command=self.finish)

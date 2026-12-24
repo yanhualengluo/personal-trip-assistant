@@ -477,9 +477,7 @@ def main():
             st.write("从一个想法出发，聊聊你想去的地方。")
     health = request("GET", "/health", contract=HealthStatus)
     if health["demo"] and health["agent_mode"] == "demo":
-        st.info(
-            "当前是离线演示，使用固定样例。关闭服务后示例行程会清空。"
-        )
+        st.info("示例模式使用内置数据。关闭启动器会清空示例行程，Docker 默认保留行程。")
     trips = {trip["id"]: trip for trip in request("GET", "/trips", contract=list[TripSummary])}
     active = requested if requested in trips else ""
     if requested and not active:

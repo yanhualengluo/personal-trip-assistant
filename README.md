@@ -1,8 +1,14 @@
-# 个人出行助手
+# TravelAgent · 个人出行助手
 
-输入地点，按天排出行程，随时调整出发时间、停留时长和游览顺序。**基础规划无需注册或密钥，下载后就能用。**
+TravelAgent 支持同城和跨城行程规划。用户可以用自然语言描述目的地、出发时间和预约要求，在行程草稿中调整停留时长和游览顺序，按天确认安排。
 
-## 选择适合你的版本
+- **对话规划**　LangGraph 编排地点搜索和路线查询。排程器根据交通耗时、预约时间和返程期限检查冲突。行程页按出行日期查询天气。
+- **行程调整**　修改出发时间或单个活动后，系统重排受影响的日期。用户确认后保存版本。
+- **离线排程**　浏览器、Windows 和 Android 均可按预留交通时间排程，无需 API 密钥。
+
+[系统架构](ARCHITECTURE.md) · [源码启动](#从源码运行) · [版本记录](../../releases)
+
+## 下载安装
 
 | 设备 | 直接下载 | 打开方式 |
 | --- | --- | --- |
@@ -26,9 +32,9 @@
 - **交通时间**由你在「转场预留」中设置。基础规划不查询实时路况，点「高德查地点」可在高德查看该地点。
 - **行程保存在本机**，设备间不会自动同步。基础规划只保留当前行程，新建行程、清理浏览器数据或卸载前，请先分享留存。
 
-## 用千问对话规划，自动核验路线
+## 对话规划与路线查询
 
-Windows 版可先选「体验完整流程」，用固定示例体验对话调整、天气提醒、随身清单和 Word 导出。示例在停止服务后清空。
+Windows 版可在「体验完整流程」中使用内置行程，查看天气提醒、编辑随身清单并导出 Word。停止服务后会清空该模式下的行程。
 
 完整对话版（Windows 或源码启动）默认由单智能体规划。在侧栏打开 **多智能体协作**，研究助手会先查资料，再交给规划助手。侧栏会显示调研结果和模型调用次数。每轮可能多调用一次模型，关闭开关即可回到单智能体。[查看协作流程与对照实验](ARCHITECTURE.md)
 
@@ -48,21 +54,24 @@ Windows 完整版的配置、数据库和日志保存在 `%LOCALAPPDATA%\Persona
 
 </details>
 
+## 从源码运行
+
+安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，在项目根目录启动服务。首次运行会下载依赖。
+
+```bash
+uv run --locked --python 3.13 trip-assistant
+```
+
+默认使用内置数据，浏览器打开后可发送终端显示的示例请求。加 `--live` 可连接模型和高德地图。按 `Ctrl+C` 停止服务。仅使用离线排程时，直接打开 [local.html](trip_assistant/local.html)。
+
+Windows 也可双击 `start.cmd`，macOS 或 Linux 可运行 `sh start.command`。脚本在密钥齐全时自动连接在线服务，否则回车使用示例模式，输入 `1` 配置密钥。
+
 <details>
-<summary>从源码运行（Windows、macOS、Linux）</summary>
-
-Windows 双击 `start.cmd`，macOS 或 Linux 在项目目录执行 `sh start.command`。首次需联网准备 [uv](https://docs.astral.sh/uv/getting-started/installation/) 和虚拟环境。回车进入示例，输入 `1` 配置真实服务。已配置时自动使用真实模式，按 `Ctrl+C` 停止。
-
-已有 uv 时，运行 `uv run --locked --python 3.13 trip-assistant`。加 `--live` 使用真实接口。只需本机排程可直接打开 [local.html](trip_assistant/local.html)。
-
-</details>
-
-<details>
-<summary>TravelAgent V2 · 可恢复任务、检索与评测</summary>
+<summary>V2 API · 可恢复任务、检索与评测</summary>
 
 原网页继续使用本地行程库。对话共用工具校验、预算和重规划。V2 的个人记忆、检查点与版本使用独立的令牌空间，通过 [API 文档](http://127.0.0.1:8000/docs) 体验。请只在本机运行。
 
-**快速试用**。运行 `docker compose up --build`，打开 [网页](http://127.0.0.1:8501)。也可直接运行 `uv run --locked uvicorn trip_assistant.api:app --no-access-log` 启动 API。容器默认使用固定示例，需要真实规划时在本机 `.env.docker` 设置 `TRIP_MAP_PROVIDER=amap`、`TRIP_AMAP_API_KEY`、`TRIP_QWEN_API_KEY`，重新启动容器。
+**启动服务**　运行 `docker compose up --build`，打开 [网页](http://127.0.0.1:8501)。也可直接运行 `uv run --locked uvicorn trip_assistant.api:app --no-access-log` 启动 API。容器默认使用内置数据。要连接千问和高德，请在本机 `.env.docker` 设置 `TRIP_MAP_PROVIDER=amap`、`TRIP_AMAP_API_KEY`、`TRIP_QWEN_API_KEY`，重新启动容器。
 
 以下命令在 Bash 中生成一次个人令牌并提交示例。请妥善保存令牌，换令牌会进入另一个空间。
 
@@ -88,7 +97,7 @@ curl -H "Authorization: Bearer $TOKEN" "$API/tasks/day1" \
 | MCP | 在客户端配置命令 `uv run --locked --extra mcp python -m trip_assistant.mcp_server`，工作目录为项目根目录。通过 `TRIP_API_URL` 连接已启动的 API，提供只读地图、地点、天气和路线工具。 |
 | Langfuse | 安装 `tracing` 可选依赖并同时设置 `TRIP_LANGFUSE_URL`、`TRIP_LANGFUSE_PUBLIC_KEY` 和 `TRIP_LANGFUSE_SECRET_KEY`。默认关闭，仅发送对话 Agent 的调用元数据。 |
 
-**离线回归**。下列命令生成 JSONL 样例和基线，修改代码后重跑最后一条。同一用例按内容哈希匹配，输出失败原因、调用数与耗时。加 `--multi-agent` 可启用主管、调研与规划协作。固定示例不衡量真实模型质量。
+**离线回归**　使用脚本模型和预设用例生成 JSONL 基线。修改代码后重跑最后一条命令，按内容哈希匹配用例并比较失败原因、调用数与耗时。加 `--multi-agent` 可启用多智能体协作。
 
 ```bash
 uv run --locked python -m trip_assistant.evals --export cases.jsonl
@@ -97,5 +106,3 @@ uv run --locked python -m trip_assistant.evals --cases cases.jsonl --baseline ba
 ```
 
 </details>
-
-[查看各版本更新说明](../../releases)

@@ -70,7 +70,7 @@ def missing_keys(env_file: Path) -> dict[str, tuple[str, str]]:
 def choose_live(env_file: Path) -> bool:
     if not missing_keys(env_file):
         return True
-    print("个人出行助手 · 直接回车体验示例，或输入 1 配置真实行程（使用 API 额度）。")
+    print("个人出行助手 · 回车使用内置数据，输入 1 配置在线服务（使用 API 额度）。")
     while True:
         choice = input("请选择 [回车 / 1] ").strip()
         if choice in ("", "1"):
@@ -197,10 +197,10 @@ def serve(*, live: bool, open_browser: bool, ready=None, stop=None) -> None:
         )
         services.callback(stop_process, ui)
         wait_for_service(client, f"{ui_url}/_stcore/health", ui, "页面")
-        print(f"个人出行助手 · {'正式模式' if live else '零额度演示'} · {ui_url}", flush=True)
+        print(f"个人出行助手 · {'在线模式' if live else '示例模式'} · {ui_url}", flush=True)
         print(f"API 文档 · {api_url}/docs", flush=True)
         if not live:
-            print(f"首次体验可在页面发送：{CREATE_EXAMPLE}", flush=True)
+            print(f"示例请求：{CREATE_EXAMPLE}", flush=True)
         if ready:
             ready(ui_url)
         if open_browser:
@@ -214,10 +214,10 @@ def serve(*, live: bool, open_browser: bool, ready=None, stop=None) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="启动个人出行助手，默认使用零额度演示。")
+    parser = argparse.ArgumentParser(description="启动个人出行助手，默认使用内置行程和地图数据。")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live", action="store_true", help="使用真实地图与已配置的模型")
-    mode.add_argument("--start", action="store_true", help="首次启动时选择示例或真实行程")
+    mode.add_argument("--start", action="store_true", help="选择示例模式或配置在线服务")
     parser.add_argument("--no-browser", action="store_true", help="只显示地址")
     args = parser.parse_args()
 
